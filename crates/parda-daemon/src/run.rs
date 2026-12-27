@@ -886,6 +886,7 @@ impl DaemonHandle {
         let proxy = *s.proxy_addr.read().unwrap_or_else(|e| e.into_inner());
         Response::ok(json!({
             "version": env!("CARGO_PKG_VERSION"),
+            "build": crate::VERSION,
             "pid": std::process::id(),
             "uptime_s": s.started.elapsed().as_secs(),
             "proxy": proxy.map(|a| a.to_string()),

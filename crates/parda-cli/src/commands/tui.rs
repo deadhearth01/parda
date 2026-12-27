@@ -16,7 +16,12 @@ pub fn run(dump: bool) -> anyhow::Result<()> {
         print!("{}", parda_tui::dump(&paths.runtime_dir, 110, 30)?);
         return Ok(());
     }
-    parda_tui::run(&paths.runtime_dir, Some(starter(&paths)))
+    match parda_tui::run(&paths.runtime_dir, Some(starter(&paths)))? {
+        parda_tui::Exit::Quit => Ok(()),
+        // In the terminal the dashboard leaves behind: a build takes minutes
+        // and has much to say.
+        parda_tui::Exit::Update => super::update::update(false),
+    }
 }
 
 /// How the offline screen's start key starts the daemon.

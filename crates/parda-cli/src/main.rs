@@ -28,6 +28,8 @@ Running it
   parda doctor              check the installation and explain problems
   parda logs [-f]           what parda has been doing (never your data)
   parda unprotect           put every setting back as it was
+  parda update              get the newest version
+  parda uninstall           put everything back and remove parda
 
 Text on the command line
   parda redact | restore | scan [TEXT|-] [--json]
@@ -51,7 +53,7 @@ Full control
 #[derive(Parser)]
 #[command(
     name = "parda",
-    version,
+    version = parda_daemon::VERSION,
     about = "parda keeps personal data out of AI: names, contacts, IDs and secrets are \
 replaced on this computer before anything is sent, and put back in the answers.",
     help_template = HELP
@@ -107,6 +109,22 @@ enum Command {
     Unprotect {
         /// Only these tools; everything by default.
         apps: Vec<String>,
+    },
+    /// Get the newest version. It is built or downloaded beside this one and
+    /// takes its place only if it starts.
+    Update {
+        /// Only say whether there is a newer one.
+        #[arg(long)]
+        check: bool,
+    },
+    /// Put every setting back as it was, then remove parda.
+    Uninstall {
+        /// Also delete your settings, names and the stored real values.
+        #[arg(long)]
+        data: bool,
+        /// Answer yes to every question.
+        #[arg(short, long)]
+        yes: bool,
     },
     /// List the AI tools on this computer and whether each is protected.
     Apps {
@@ -360,6 +378,8 @@ fn main() {
         Command::Start => commands::start::run(),
         Command::Stop => commands::status::stop(),
         Command::Restart => commands::start::restart(),
+        Command::Update { check } => commands::update::update(check),
+        Command::Uninstall { data, yes } => commands::uninstall::run(data, yes),
         Command::Protect {
             apps,
             yes,

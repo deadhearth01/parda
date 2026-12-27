@@ -1897,3 +1897,18 @@ fn m9_vault_and_rules_reload_at_most_every_5s_while_visible() {
     crate::worker::exec(Cmd::Poll, &mut b, &mut out);
     assert_eq!(b.calls, ["Status", "ConfigGet"]);
 }
+
+#[test]
+fn updating_closes_the_dashboard_first() {
+    let mut b = fake();
+    let mut app = online(&mut b);
+    let entry = app
+        .palette_entries()
+        .into_iter()
+        .find(|e| e.label.starts_with("Update parda"))
+        .unwrap();
+    assert!(!app.should_quit());
+    app.run_action(entry.action);
+    assert!(app.should_quit());
+    assert_eq!(app.exit(), crate::Exit::Update);
+}

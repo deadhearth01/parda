@@ -4,13 +4,13 @@ use std::net::{TcpStream, ToSocketAddrs};
 use std::time::Duration;
 
 use parda_daemon::sysproxy::{Platform, SystemRunner};
-use parda_daemon::{load_config, load_rules};
+use parda_daemon::{VERSION, load_config, load_rules};
 use parda_ipc::Request;
 use parda_ml::{ModelManager, default_model_id};
 use parda_vault::{KeySource, find_key};
 
 use super::intercept::{self, Level};
-use super::{daemon_client, paths};
+use super::{daemon_client, paths, update};
 
 struct Report {
     problems: usize,
@@ -32,7 +32,20 @@ impl Report {
 pub fn run() -> anyhow::Result<()> {
     let p = paths()?;
     let mut r = Report { problems: 0 };
-    println!("parda doctor (v{})", env!("CARGO_PKG_VERSION"));
+    println!("parda doctor (v{VERSION})");
+
+    let exe = update::this_exe()?;
+    match update::other_copy(&exe) {
+        Some(other) => r.warn(
+            "program",
+            format!(
+                "typing `parda` starts another copy, {}; delete that one (this is {})",
+                other.display(),
+                exe.display()
+            ),
+        ),
+        None => r.ok("program", exe.display().to_string()),
+    }
 
     r.info("config dir", p.config_dir.display().to_string());
     r.info("data dir", p.data_dir.display().to_string());
@@ -131,7 +144,11 @@ pub fn run() -> anyhow::Result<()> {
         Ok(Some(mut c)) => {
             let s = c.call(Request::Status)?;
             daemon_status = Some(s.clone());
-            r.ok("daemon", format!("running (pid {})", s["pid"]));
+            if s["build"].as_str() == Some(VERSION) {
+                r.ok("daemon", format!("running (pid {})", s["pid"]));
+            } else {
+                r.warn("daemon", "an older parda is running; run `parda restart`");
+            }
             if let Some(err) = s["model_error"].as_str() {
                 r.warn("daemon model", err);
             }

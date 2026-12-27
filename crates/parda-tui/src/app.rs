@@ -215,9 +215,18 @@ pub struct Editor {
     pub error: Option<String>,
 }
 
+/// Why the dashboard was closed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Exit {
+    Quit,
+    /// To get the newest version.
+    Update,
+}
+
 pub struct App {
     pub tab: Tab,
     quit: bool,
+    exit: Exit,
     pub help: bool,
     pub theme: Theme,
     pub conn: Conn,
@@ -300,6 +309,7 @@ impl App {
         App {
             tab: Tab::Dashboard,
             quit: false,
+            exit: Exit::Quit,
             help: false,
             theme: Theme::default(),
             conn: Conn::Connecting,
@@ -345,6 +355,11 @@ impl App {
     }
 
     // ── plumbing ────────────────────────────────────────────────────────
+
+    /// What to do once the dashboard is closed.
+    pub fn exit(&self) -> Exit {
+        self.exit
+    }
 
     pub fn should_quit(&self) -> bool {
         self.quit
@@ -1528,6 +1543,7 @@ impl App {
             Entry::new("Live: filter by kind", "t", Action::LiveKind),
             Entry::new("Clear all filters", "c", Action::ClearFilters),
             Entry::new("Refresh now", "^R", Action::Refresh),
+            Entry::new("Update parda (closes the dashboard)", "", Action::Update),
             Entry::new("Help: keys", "?", Action::Help),
             Entry::new("Quit", "q", Action::Quit),
         ]);
@@ -1582,6 +1598,10 @@ impl App {
         match a {
             Action::Tab(t) => self.switch(t),
             Action::Quit => self.quit = true,
+            Action::Update => {
+                self.exit = Exit::Update;
+                self.quit = true;
+            }
             Action::Help => self.help = true,
             Action::StartDaemon => self.start_daemon(),
             _ if self.offline() => {

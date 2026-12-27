@@ -69,6 +69,24 @@ pub fn client(mut b: reqwest::ClientBuilder, n: &NetworkConfig) -> anyhow::Resul
     Ok(b.build()?)
 }
 
+/// One question to a server, for commands that run outside the daemon.
+/// Returns the answer's status code and text.
+pub fn fetch(url: &str, n: &NetworkConfig) -> anyhow::Result<(u16, String)> {
+    let c = client(
+        reqwest::Client::builder()
+            .user_agent("parda")
+            .timeout(std::time::Duration::from_secs(30)),
+        n,
+    )?;
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?
+        .block_on(async {
+            let r = c.get(url).send().await?;
+            Ok((r.status().as_u16(), r.text().await?))
+        })
+}
+
 /// The same proxy for blind tunnels.
 pub fn tunnel(n: &NetworkConfig) -> anyhow::Result<Option<TunnelProxy>> {
     let Some(u) = proxy_url(n)? else {

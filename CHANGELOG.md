@@ -13,6 +13,9 @@ All notable changes to this project are documented here. The format follows [Kee
 - Interception: WebSocket chats, 38 sites, API calls handed to the agent proxy, certificate trust in Linux browsers without root.
 - `[network]`: reach AI services through a company proxy and with extra certificate authorities.
 - `scripts/e2e-agents.sh` and `scripts/e2e-browser.sh`: the real tools and a real browser against a mock AI.
+- `parda update` gets the newest version: a finished release when there is one, else built here. It takes over only if it starts. Also in the dashboard's command list.
+- `parda uninstall` puts every setting back, then removes parda; `--data` also deletes what it stored.
+- `parda doctor` points out a second copy of parda that comes first on the search path, and `parda protect` replaces an older parda still running in the background.
 
 ### Changed
 - `detect.ml_timeout_ms` is 2000 (was 250, which refused requests on busy machines). Untouched old defaults in your file move along.

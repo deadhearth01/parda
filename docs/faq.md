@@ -1,7 +1,7 @@
 # FAQ
 
 **Does anything leave my machine?**
-Only your own API traffic, redacted, to the upstream you configured — and model downloads you ask for (verified against pinned SHA-256s). No telemetry.
+Only your own API traffic, redacted, to the upstream you configured — model downloads you ask for (verified against pinned SHA-256s), and GitHub when you run `parda update`. parda never looks for updates by itself. No telemetry.
 
 **Why numbered tags instead of `[REDACTED]`?**
 `[NAME_1]` and `[NAME_2]` are two people, and `[NAME_1]` stays the same person everywhere, so the AI can still reason about who did what, and parda can put the right value back.

@@ -18,6 +18,8 @@ pub mod setup;
 pub mod start;
 pub mod status;
 pub mod tui;
+pub mod uninstall;
+pub mod update;
 pub mod vault;
 
 use std::io::Read;
