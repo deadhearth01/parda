@@ -6,6 +6,7 @@ pub mod ca_store;
 pub mod cert_trust;
 pub mod events;
 pub mod logging;
+pub mod network;
 pub mod paths;
 mod run;
 pub mod service;

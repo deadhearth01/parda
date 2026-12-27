@@ -58,6 +58,7 @@ pub struct Config {
     pub vault: VaultConfig,
     pub clipboard: ClipboardConfig,
     pub intercept: InterceptConfig,
+    pub network: NetworkConfig,
     pub privacy: PrivacyConfig,
 }
 
@@ -150,7 +151,7 @@ impl Default for DetectConfig {
             names: true,
             model: "default".into(),
             ml_threshold: 0.4,
-            ml_timeout_ms: 250,
+            ml_timeout_ms: 2000,
             execution_provider: "auto".into(),
             actions: BTreeMap::new(),
         }
@@ -249,6 +250,10 @@ impl InterceptScope {
             },
         }
     }
+}
+
+fn is_default_hosts(hosts: &[String]) -> bool {
+    hosts == DEFAULT_INTERCEPT_HOSTS
 }
 
 /// Deserialize `intercept.scope`, refusing a value [`InterceptScope::parse`]
@@ -360,7 +365,9 @@ pub struct InterceptConfig {
     pub enabled: bool,
     pub listen: String,
     /// Hosts decrypted and filtered (subdomains included); every other host
-    /// is tunnelled untouched.
+    /// is tunnelled untouched. The default list is not written to the file,
+    /// so it grows with parda.
+    #[serde(skip_serializing_if = "is_default_hosts")]
     pub hosts: Vec<String>,
     /// Vault scope for intercepted traffic. `per-host` (the default) gives
     /// each host its own scope, `intercept:<host>`, so a site's answers can
@@ -403,6 +410,19 @@ pub struct PrivacyConfig {
     pub log_values: bool,
 }
 
+/// How parda itself reaches the AI services.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct NetworkConfig {
+    /// The network's own HTTP proxy (`http://proxy.corp.example:8080`, a
+    /// user and password in it are used), or empty to connect directly.
+    /// `HTTPS_PROXY` is not read: it may point at parda itself.
+    pub proxy: String,
+    /// PEM file with certificate authorities to trust besides the built-in
+    /// ones, for networks that inspect TLS.
+    pub extra_ca: String,
+}
+
 impl Config {
     pub fn from_toml_str(s: &str) -> Result<Config> {
         let mut c: Config = toml::from_str(s).map_err(|e| Error::Config(e.to_string()))?;
@@ -420,6 +440,10 @@ impl Config {
         }
         if self.detect.packs == ["global", "india", "us_uk", "secrets"] {
             self.detect.packs = d.detect.packs;
+        }
+        // 250 ms refused requests on any busy machine.
+        if self.detect.ml_timeout_ms == 250 {
+            self.detect.ml_timeout_ms = d.detect.ml_timeout_ms;
         }
     }
 
@@ -493,7 +517,7 @@ mod tests {
         assert_eq!(c.proxy.openai_upstream, "https://api.openai.com");
         assert_eq!(c.proxy.unscanned_media, UnscannedMedia::Allow);
         assert_eq!(c.detect.mode, Mode::Strict);
-        assert_eq!(c.detect.ml_timeout_ms, 250);
+        assert_eq!(c.detect.ml_timeout_ms, 2000);
         assert_eq!(c.detect.model, "default");
         assert!(!c.detect.dates);
         assert_eq!(
@@ -696,6 +720,12 @@ mod tests {
         )
         .unwrap();
         assert_eq!(c.intercept.hosts, ["claude.ai"]);
+        assert!(c.to_toml_string().unwrap().contains("claude.ai"));
+        let d = Config::default().to_toml_string().unwrap();
+        assert!(
+            !d.contains("chatgpt.com"),
+            "the default list stays out: {d}"
+        );
         assert_eq!(c.detect.packs, ["global", "secrets"]);
     }
 

@@ -75,6 +75,62 @@ pub struct InterceptState {
     pub timeouts: Timeouts,
     /// Where AI API calls are handed for format-aware filtering.
     pub agent: Option<AgentRoute>,
+    /// The network's own proxy, for tunnels to hosts that are not filtered.
+    /// (The upstream clients carry theirs.)
+    pub tunnel_via: Option<TunnelProxy>,
+}
+
+/// An HTTP proxy that tunnels are opened through.
+#[derive(Debug, Clone)]
+pub struct TunnelProxy {
+    pub host: String,
+    pub port: u16,
+    /// Value of `Proxy-Authorization`, if it wants one.
+    pub auth: Option<String>,
+}
+
+/// A connection to `host:port`, through `via` if given.
+async fn open_tunnel(
+    host: &str,
+    port: u16,
+    via: Option<&TunnelProxy>,
+) -> std::io::Result<TcpStream> {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let Some(p) = via else {
+        return TcpStream::connect((host, port)).await;
+    };
+    let mut s = TcpStream::connect((p.host.as_str(), p.port)).await?;
+    let host = if host.contains(':') && !host.starts_with('[') {
+        format!("[{host}]")
+    } else {
+        host.to_string()
+    };
+    let auth = p
+        .auth
+        .as_ref()
+        .map(|a| format!("Proxy-Authorization: {a}\r\n"))
+        .unwrap_or_default();
+    s.write_all(
+        format!("CONNECT {host}:{port} HTTP/1.1\r\nHost: {host}:{port}\r\n{auth}\r\n").as_bytes(),
+    )
+    .await?;
+    // Byte by byte: what follows the header belongs to the tunnel.
+    let mut head = Vec::with_capacity(256);
+    while !head.ends_with(b"\r\n\r\n") {
+        if head.len() > 16 * 1024 {
+            return Err(std::io::Error::other("the proxy's answer is too long"));
+        }
+        head.push(s.read_u8().await?);
+    }
+    let ok = head
+        .split(|&b| b == b' ')
+        .nth(1)
+        .is_some_and(|code| code.starts_with(b"2"));
+    if ok {
+        Ok(s)
+    } else {
+        Err(std::io::Error::other("the proxy refused the connection"))
+    }
 }
 
 /// parda's agent proxy. It knows the AI APIs field by field, so a call an
@@ -109,6 +165,7 @@ impl InterceptState {
             upstream_http1: upstream_client_builder().http1_only().build()?,
             timeouts: Timeouts::default(),
             agent: None,
+            tunnel_via: None,
         })
     }
 
@@ -155,7 +212,8 @@ const UPSTREAM_READ_TIMEOUT: Duration = Duration::from_secs(300);
 /// - redirects are never followed: a 3xx from an AI host is relayed to the
 ///   browser, which judges it under the right origin (following it here
 ///   would fetch another site under the AI site's origin, with its headers);
-/// - no proxy (an `HTTPS_PROXY` pointing at parda would loop) and https only;
+/// - no proxy from the environment (an `HTTPS_PROXY` pointing at parda would
+///   loop; the daemon adds `network.proxy`) and https only;
 /// - rustls with the webpki (Mozilla) roots built into reqwest only, never
 ///   the OS store, so parda's own CA, once trusted by the OS, is never
 ///   trusted for upstream connections. The OS-root switch is turned off
@@ -391,7 +449,7 @@ async fn connect(
     // Connect first so that an unreachable host is a 502, not a dead tunnel.
     let upstream = match tokio::time::timeout(
         TUNNEL_CONNECT_TIMEOUT,
-        TcpStream::connect((host.as_str(), port)),
+        open_tunnel(&host, port, state.tunnel_via.as_ref()),
     )
     .await
     {

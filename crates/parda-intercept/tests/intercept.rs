@@ -345,6 +345,7 @@ fn state_for(
         upstream_http1: test_upstream(upstream_client_builder().http1_only(), upstream_ca_pem),
         timeouts,
         agent: None,
+        tunnel_via: None,
     };
     (state, rx)
 }

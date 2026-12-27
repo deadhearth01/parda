@@ -2,16 +2,20 @@
 //! plumbing.
 
 pub mod ca;
+pub mod config;
 pub mod daemon;
 pub mod doctor;
 pub mod env;
 pub mod intercept;
 pub mod model;
+pub mod protect;
 pub mod protection;
 pub mod redact;
 pub mod rules;
+pub mod run;
 pub mod service;
 pub mod setup;
+pub mod start;
 pub mod status;
 pub mod tui;
 pub mod vault;
@@ -72,7 +76,7 @@ pub fn input_text(arg: Option<String>) -> anyhow::Result<String> {
 pub fn hint_in_process() {
     if std::env::var_os("PARDA_QUIET").is_none() {
         eprintln!(
-            "parda: daemon not running; using an in-process engine (start it with `parda daemon` or `parda service install`)"
+            "parda: not running in the background; working in-process (`parda start` makes this faster)"
         );
     }
 }

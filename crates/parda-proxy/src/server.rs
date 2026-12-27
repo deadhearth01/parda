@@ -10,7 +10,7 @@ use anyhow::Context;
 use axum::Router;
 use axum::body::Body;
 use axum::extract::{ConnectInfo, Request, State};
-use axum::response::Response;
+use axum::response::{IntoResponse, Response};
 use bytes::Bytes;
 use futures::StreamExt;
 use http::header::{self, HeaderName};
@@ -439,10 +439,32 @@ async fn handle(State(state): State<Arc<ProxyState>>, req: Request) -> Response 
     } else {
         named_upstream(&cfg.upstreams, &path)
     };
+    // Codex signed in with ChatGPT asks the same address, but its account
+    // lives behind chatgpt.com.
+    let named = named.or_else(|| {
+        (path == "/v1/responses" && parts.headers.contains_key("chatgpt-account-id")).then(|| {
+            let base = named_upstream(&cfg.upstreams, "/chatgpt").map(|(b, _)| b);
+            (base.unwrap_or_default(), "/responses".to_string())
+        })
+    });
     let (named, path) = match named {
         Some((base, rest)) => (Some(base), rest),
         None => (None, path),
     };
+    // Codex asks for a WebSocket first. Told at once that there is none, it
+    // sends the same request over HTTP, which is filtered.
+    if parts
+        .headers
+        .get(axum::http::header::UPGRADE)
+        .is_some_and(|u| u.as_bytes().eq_ignore_ascii_case(b"websocket"))
+        && guard::check(&parts.headers, &parts.uri, peer, &cfg, delegated).is_ok()
+    {
+        return (
+            StatusCode::UPGRADE_REQUIRED,
+            "parda: no WebSocket here; send the request over HTTP",
+        )
+            .into_response();
+    }
     let provider = route(&parts.method, &path, &parts.headers);
     let mut event = ProxyEvent {
         provider: provider.name(),

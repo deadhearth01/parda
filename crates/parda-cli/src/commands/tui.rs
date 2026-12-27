@@ -154,6 +154,16 @@ impl Launcher {
     }
 }
 
+/// Start the daemon for another command: through the login service when that
+/// runs this same home, else detached. The child (if any) is returned so
+/// the caller can notice one that dies at once.
+pub fn start_daemon(paths: &Paths) -> anyhow::Result<Option<Child>> {
+    let mut l = Launcher::new(paths.clone());
+    l.settle = Duration::ZERO;
+    l.start()?;
+    Ok(l.child)
+}
+
 /// The offline screen's start key. Nothing is looked up or run until the
 /// daemon is found offline (describe) or the key is pressed (start).
 fn starter(paths: &Paths) -> parda_tui::Starter {

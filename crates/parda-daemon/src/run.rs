@@ -19,6 +19,7 @@ use tokio::sync::{broadcast, watch};
 use tokio::task::JoinHandle;
 
 use crate::events::{self, Activity, emit, intercept_notice, notify};
+use crate::network;
 use crate::paths::{Paths, load_config, load_rules, write_private};
 use crate::{ca_store, sysproxy};
 
@@ -298,8 +299,12 @@ impl Daemon {
             *shared.proxy_addr.write().unwrap_or_else(|e| e.into_inner()) = Some(addr);
             write_private(&shared.paths.proxy_addr_file(), &addr.to_string())?;
             let (ptx, mut prx) = broadcast::channel(256);
-            let state =
-                parda_proxy::ProxyState::new(shared.engine.clone(), config.proxy.clone(), ptx)?;
+            let state = parda_proxy::ProxyState::with_client(
+                shared.engine.clone(),
+                config.proxy.clone(),
+                ptx,
+                network::client(parda_proxy::upstream_client_builder(), &config.network)?,
+            )?;
             *shared.proxy.write().unwrap_or_else(|e| e.into_inner()) = Some(state.clone());
             let events = shared.events.clone();
             let activity = shared.activity.clone();
@@ -683,6 +688,14 @@ impl Shared {
         let mut state = InterceptState::new(Arc::new(ca), hosts, transform.clone(), tx)
             .map_err(|e| format!("intercept: {e:#}"))?;
         state.agent = self.agent_route();
+        let build = parda_intercept::upstream_client_builder;
+        (|| {
+            state.upstream = network::client(build(), &config.network)?;
+            state.upstream_http1 = network::client(build().http1_only(), &config.network)?;
+            state.tunnel_via = network::tunnel(&config.network)?;
+            anyhow::Ok(())
+        })()
+        .map_err(|e| format!("intercept: {e:#}"))?;
         write_private(&self.paths.intercept_addr_file(), &addr.to_string())
             .map_err(|e| format!("intercept: cannot write intercept.addr: {e}"))?;
 
@@ -899,6 +912,7 @@ impl DaemonHandle {
         let old = self.config();
         let restart = old.proxy.listen != config.proxy.listen
             || old.proxy.enabled != config.proxy.enabled
+            || old.network != config.network
             || old.detect.model != config.detect.model
             || old.detect.execution_provider != config.detect.execution_provider
             || old.clipboard.enabled != config.clipboard.enabled
@@ -1000,14 +1014,17 @@ impl DaemonHandle {
                 Response::ok(json!({"removed": removed}))
             }
             Request::ConfigGet => Response::ok(json!({"toml": self.config().to_toml_string()?})),
-            Request::ConfigSet { toml } => match Config::from_toml_str(&toml) {
+            Request::ConfigSet { toml } => match Config::from_toml_str(&toml)
+                .map_err(anyhow::Error::from)
+                .and_then(|c| network::check(&c).map(|()| c))
+            {
                 Ok(config) => {
                     let _serial = s.config_lock.lock().unwrap_or_else(|e| e.into_inner());
                     write_private(&s.paths.config_file(), &config.to_toml_string()?)?;
                     let restart = self.apply_config(config);
                     self.applied(restart)
                 }
-                Err(e) => Response::err("invalid_config", e.to_string()),
+                Err(e) => Response::err("invalid_config", format!("{e:#}")),
             },
             Request::Reload => {
                 let _serial = s.config_lock.lock().unwrap_or_else(|e| e.into_inner());

@@ -419,6 +419,7 @@ pub async fn start_parda_with(
         upstream_http1: trusting(upstream_client_builder().http1_only()),
         timeouts: Timeouts::default(),
         agent,
+        tunnel_via: None,
     });
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let proxy = listener.local_addr().unwrap();

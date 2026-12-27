@@ -84,6 +84,21 @@ pub const MAX_SCOPES: usize = 256;
 /// always admitted, so the cap can never lock out the default.
 pub const DEFAULT_SCOPE: &str = "global";
 
+/// The builder for the client that talks to the AI services.
+pub fn upstream_client_builder() -> reqwest::ClientBuilder {
+    reqwest::Client::builder()
+        // Redirects go back to the client untouched: following them here
+        // would re-send the request (and its API key headers) to wherever
+        // the redirect points.
+        .redirect(reqwest::redirect::Policy::none())
+        // Never what the environment says: HTTPS_PROXY may even point at
+        // parda itself. `network.proxy` is added by the daemon.
+        .no_proxy()
+        .connect_timeout(Duration::from_secs(30))
+        .pool_idle_timeout(Duration::from_secs(90))
+        .user_agent(concat!("parda/", env!("CARGO_PKG_VERSION")))
+}
+
 pub struct ProxyState {
     pub engine: Engine,
     cfg: RwLock<Arc<ProxyConfig>>,
@@ -102,18 +117,17 @@ impl ProxyState {
         cfg: ProxyConfig,
         events: broadcast::Sender<ProxyEvent>,
     ) -> anyhow::Result<Arc<Self>> {
-        let http = reqwest::Client::builder()
-            // Redirects go back to the client untouched: following them here
-            // would re-send the request (and its API key headers) to wherever
-            // the redirect points.
-            .redirect(reqwest::redirect::Policy::none())
-            // Never route upstream traffic through another proxy (HTTPS_PROXY
-            // may even point at parda itself).
-            .no_proxy()
-            .connect_timeout(Duration::from_secs(30))
-            .pool_idle_timeout(Duration::from_secs(90))
-            .user_agent(concat!("parda/", env!("CARGO_PKG_VERSION")))
-            .build()?;
+        Self::with_client(engine, cfg, events, upstream_client_builder().build()?)
+    }
+
+    /// State with the given upstream client, made from
+    /// [`upstream_client_builder`].
+    pub fn with_client(
+        engine: Engine,
+        cfg: ProxyConfig,
+        events: broadcast::Sender<ProxyEvent>,
+        http: reqwest::Client,
+    ) -> anyhow::Result<Arc<Self>> {
         Ok(Arc::new(ProxyState {
             engine,
             cfg: RwLock::new(Arc::new(cfg)),

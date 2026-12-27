@@ -42,19 +42,7 @@ pub fn edit() -> anyhow::Result<()> {
     if !file.exists() {
         write_private(&file, HEADER)?;
     }
-    let editor = std::env::var("VISUAL")
-        .or_else(|_| std::env::var("EDITOR"))
-        .unwrap_or_else(|_| {
-            if cfg!(windows) {
-                "notepad".into()
-            } else {
-                "vi".into()
-            }
-        });
-    let status = std::process::Command::new(&editor).arg(&file).status()?;
-    if !status.success() {
-        anyhow::bail!("{editor} exited with {status}");
-    }
+    open_editor(&file)?;
     let rules = load_rules(&p)?; // validate
     if let Some(mut c) = daemon_client(&p)? {
         c.call(Request::RulesSet {
@@ -70,6 +58,31 @@ pub fn edit() -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Open `file` in the user's editor and wait for it.
+pub fn open_editor(file: &std::path::Path) -> anyhow::Result<()> {
+    let editor = std::env::var("VISUAL")
+        .or_else(|_| std::env::var("EDITOR"))
+        .unwrap_or_else(|_| {
+            if cfg!(windows) {
+                "notepad".into()
+            } else {
+                "vi".into()
+            }
+        });
+    // `EDITOR="code --wait"` names a program and its arguments.
+    let mut words = editor.split_whitespace();
+    let program = words.next().unwrap_or("vi");
+    let status = std::process::Command::new(program)
+        .args(words)
+        .arg(file)
+        .status()
+        .map_err(|e| anyhow::anyhow!("cannot start {editor}: {e}"))?;
+    if !status.success() {
+        anyhow::bail!("{editor} exited with {status}");
+    }
+    Ok(())
+}
+
 pub fn add_person(
     name: String,
     aliases: Vec<String>,
@@ -78,11 +91,15 @@ pub fn add_person(
 ) -> anyhow::Result<()> {
     let p = paths()?;
     let mut rules = load_rules(&p)?;
-    if let Some(existing) = rules
+    if name.trim().is_empty() {
+        anyhow::bail!("whose name?");
+    }
+    let known = rules
         .person
-        .iter_mut()
-        .find(|b| b.name.eq_ignore_ascii_case(name.trim()))
-    {
+        .iter()
+        .position(|b| b.name.eq_ignore_ascii_case(name.trim()));
+    if let Some(i) = known {
+        let existing = &mut rules.person[i];
         existing.aliases.extend(aliases);
         existing.emails.extend(emails);
         existing.handles.extend(handles);
@@ -95,7 +112,8 @@ pub fn add_person(
         });
     }
     save(&rules)?;
-    let variants = parda_detect::expand_person(rules.person.last().expect("just added"));
+    let block = &rules.person[known.unwrap_or(rules.person.len() - 1)];
+    let variants = parda_detect::expand_person(block);
     println!("added {} ({} variants masked)", name.trim(), variants.len());
     Ok(())
 }

@@ -130,8 +130,24 @@ fn strict_mode_ml_failure_refuses() {
 }
 
 #[test]
-fn strict_mode_without_model_refuses() {
+fn a_model_that_is_not_installed_is_covered_by_the_built_in_detector() {
     let (_d, e) = engine_with(ml_config(Mode::Strict, 250), None);
+    let r = e
+        .redact("ask Meenakshi Sundaram, 98765 43210", "global")
+        .unwrap();
+    assert!(r.ml_skipped);
+    assert!(
+        !r.text.contains("Meenakshi") && !r.text.contains("98765"),
+        "{}",
+        r.text
+    );
+}
+
+#[test]
+fn strict_mode_without_any_name_detector_refuses() {
+    let mut c = ml_config(Mode::Strict, 250);
+    c.detect.names = false;
+    let (_d, e) = engine_with(c, None);
     assert!(matches!(
         e.redact("hello there", "global").unwrap_err(),
         EngineError::MlUnavailable(_)

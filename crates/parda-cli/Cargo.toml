@@ -26,7 +26,11 @@ parda-tui.workspace = true
 anyhow.workspace = true
 clap.workspace = true
 serde.workspace = true
-serde_json.workspace = true
+# preserve_order: a settings file keeps its order.
+serde_json = { workspace = true, features = ["preserve_order"] }
+toml_edit.workspace = true
+directories.workspace = true
+clap_complete = "4"
 dialoguer.workspace = true
 indicatif.workspace = true
 tracing.workspace = true

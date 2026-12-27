@@ -84,7 +84,7 @@ fn env_claude_prints_base_url() {
         .assert()
         .success()
         .stdout(predicate::str::contains(
-            "OPENAI_BASE_URL=http://127.0.0.1:8787/v1",
+            "openai_base_url = \"http://127.0.0.1:8787/v1\"",
         ));
 }
 
@@ -192,6 +192,11 @@ fn using_the_fp32_model_raises_the_ml_time_budget() {
     for f in ["model.onnx", "tokenizer.json", "gliner_config.json"] {
         std::fs::write(dir.join(f), b"x").unwrap();
     }
+    std::fs::write(
+        h.path().join("config.toml"),
+        "[detect]\nml_timeout_ms = 400\n",
+    )
+    .unwrap();
     parda(&h)
         .args(["model", "use", "parda-pii-edge"])
         .assert()
@@ -327,7 +332,7 @@ fn parda_alone_without_a_terminal_prints_help_and_starts_nothing() {
         .assert()
         .success()
         .stdout(predicate::str::contains("Usage: parda"))
-        .stdout(predicate::str::contains("tui"))
+        .stdout(predicate::str::contains("parda protect"))
         .stdout(
             predicate::str::contains("Run `parda` alone in a terminal for the dashboard").not(),
         );

@@ -7,7 +7,7 @@ use parda_core::{Action, Config, EntityKind, Mode, Style, UnscannedMedia};
 
 pub const PACKS: [&str; 5] = ["global", "india", "us_uk", "secrets", "world"];
 const THRESHOLDS: [f32; 8] = [0.3, 0.35, 0.4, 0.45, 0.5, 0.55, 0.6, 0.7];
-const TIMEOUTS_MS: [u64; 5] = [100, 250, 500, 1000, 2000];
+const TIMEOUTS_MS: [u64; 5] = [500, 1000, 2000, 5000, 10_000];
 const TTL_DAYS: [u32; 6] = [1, 7, 30, 90, 180, 365];
 const ACTIONS: [Action; 4] = [Action::Redact, Action::Block, Action::Warn, Action::Ignore];
 
@@ -740,12 +740,12 @@ mod tests {
             step(&Setting::Ttl, &mut c, false);
             assert_eq!(c.vault.ttl_days, start, "TTL {start} ← stays");
         }
-        for start in [60_000, 2000] {
+        for start in [60_000, 10_000] {
             c.detect.ml_timeout_ms = start;
             step(&Setting::Timeout, &mut c, true);
             assert_eq!(c.detect.ml_timeout_ms, start, "timeout {start} → stays");
         }
-        for start in [10, 100] {
+        for start in [10, 500] {
             c.detect.ml_timeout_ms = start;
             step(&Setting::Timeout, &mut c, false);
             assert_eq!(c.detect.ml_timeout_ms, start, "timeout {start} ← stays");

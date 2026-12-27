@@ -183,8 +183,9 @@ pub struct Engine {
 
 impl Engine {
     /// Open the vault under `opts.data_dir` and set up the tiers. `ml` is the
-    /// loaded model, if any; with `detect.model != "none"` and no model,
-    /// strict mode refuses to redact.
+    /// loaded model, if any. With `detect.model != "none"` and no model the
+    /// built-in name detector does the model's part; without that
+    /// (`detect.names = false`) strict mode refuses to redact.
     pub fn open(opts: EngineOptions, ml: Option<Arc<dyn MlDetector>>) -> Result<Engine> {
         create_private_dir(&opts.data_dir)?;
         let (store, _source) = open_vault(&opts.data_dir, opts.use_keyring)?;
@@ -933,7 +934,11 @@ impl Inner {
         if ml_required && !ml_misses.is_empty() {
             match &self.ml {
                 None => {
-                    if strict {
+                    // Not installed (yet), or not loaded: the built-in name
+                    // detector covers for it, so parda works offline from
+                    // the first minute. A model that is loaded and then
+                    // fails is another matter (below).
+                    if strict && !det.config.detect.names {
                         return Err(EngineError::MlUnavailable("no model is loaded".into()));
                     }
                     ml_skipped = true;

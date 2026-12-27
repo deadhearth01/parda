@@ -1,8 +1,8 @@
 //! Developer probe: what do the built-in tiers find, and how fast?
 //!
-//!   cargo run --release -p parda-detect --example probe -- golden FILE.jsonl
-//!   cargo run --release -p parda-detect --example probe -- corpus FILE...
-//!   echo "text" | cargo run --release -p parda-detect --example probe
+//!   cargo run --release -p parda-detect --example detect_probe -- golden FILE.jsonl
+//!   cargo run --release -p parda-detect --example detect_probe -- corpus FILE...
+//!   echo "text" | cargo run --release -p parda-detect --example detect_probe
 
 use std::collections::BTreeMap;
 use std::io::Read;

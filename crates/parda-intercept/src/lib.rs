@@ -22,7 +22,7 @@ pub use engine_transform::EngineTransform;
 pub use hosts::HostList;
 pub use pac::pac;
 pub use server::{
-    AgentRoute, InterceptEvent, InterceptState, Timeouts, serve, serve_with_shutdown,
+    AgentRoute, InterceptEvent, InterceptState, Timeouts, TunnelProxy, serve, serve_with_shutdown,
     upstream_client_builder,
 };
 pub use transform::{BodyTransform, MessageTransform, Refusal, RequestOutcome, StreamTransform};
