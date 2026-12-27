@@ -14,15 +14,14 @@
 
 <p align="center">
   <a href="#install"><img src="assets/readme/buttons/install.svg" alt="Install" height="42"></a>
-  <a href="assets/film/parda.mp4"><img src="assets/readme/buttons/film.svg" alt="Watch with sound" height="42"></a>
   <a href="#how"><img src="assets/readme/buttons/how.svg" alt="How it works" height="42"></a>
   <a href="#results"><img src="assets/readme/buttons/results.svg" alt="Test results" height="42"></a>
   <a href="#docs"><img src="assets/readme/buttons/docs.svg" alt="Docs" height="42"></a>
 </p>
 
 <p align="center">
-  <a href="assets/film/parda.mp4"><img src="assets/film/parda.webp" alt="Film: a message with a name, a phone number and a PAN flies straight to the AI companies. Then a violet curtain drops in between. Behind it every value turns into a tag, the AI sees only tags, and the answer comes back with the real name." width="100%"></a>
-  <br><sub>32 seconds. Click it for the version with sound.</sub>
+  <img src="assets/film/poster.webp" alt="A violet curtain on a golden rod opens, and the name parda comes forward in a burst of sparks." width="100%">
+  <br><sub>From the parda film. The whole film comes here as soon as it is rendered.</sub>
 </p>
 
 <p align="center">
@@ -245,10 +244,10 @@ Everyone follows the [code of conduct](CODE_OF_CONDUCT.md).
 
 | Test | Size | Result |
 |---|---|---|
-| Unit and integration tests, on Linux, macOS and Windows | 831 | All pass |
+| Unit and integration tests, on Linux | 831 | All pass |
 | Stress: generated texts with numbers, IDs, keys and people on your list | about 72,000 texts | 0 leaks |
 | The same with names that are on no list | | 97.3% hidden |
-| Real tools through parda, against a mock AI: Claude Code, Codex, Gemini CLI, OpenCode, Qwen Code, Crush, `llm`, SDKs | 15 checks | 0 leaks |
+| Real tools through parda, against a mock AI: Claude Code, Codex, Gemini CLI, OpenCode, Qwen Code, Crush, `llm`, SDKs | 16 checks | 0 leaks |
 | A real browser on every AI site in the list, played by a mock | 38 sites, 76 chats | 0 leaks |
 | Ordinary texts that should stay as they are | 108 texts | 0 changed |
 
