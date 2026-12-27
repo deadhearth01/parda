@@ -469,7 +469,7 @@ def stats():
         ("0", "values leaked", "in 76 browser chats on 38 mock AI sites"),
         ("94%", "of values hidden", "in Nemotron-PII, data parda was not tuned on"),
         ("0.3 ms", "for a message", "without the model, on a 4-core cloud machine"),
-        ("831", "tests pass", "plus 72,000 generated texts in the stress run"),
+        ("843", "tests pass", "plus 72,000 generated texts in the stress run"),
     ]
     p = Picture("results", 1200, 268, "Results in short", " ".join(f"{a} {b}, {c}." for a, b, c in items))
     p.panel()
@@ -566,7 +566,7 @@ layers()
 stats()
 chart()
 button("install", "Install", "download-simple", True)
-button("film", "Watch with sound", "play", True)
+button("film", "Film with sound", "play", True)
 button("how", "How it works", "eye-slash")
 button("results", "Test results", "gauge")
 button("docs", "Docs", "book-open")
