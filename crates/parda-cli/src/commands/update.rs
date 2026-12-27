@@ -237,6 +237,12 @@ fn build(o: &Origin, commit: &str, dir: &Path, config: &Config) -> anyhow::Resul
     c.args(["install", "--git", &format!("{}/{REPO}", o.site)])
         .args(["--rev", commit, "parda", "--locked", "--root"])
         .arg(dir);
+    // Else cargo advises adding this passing folder to the search path.
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let path = std::iter::once(dir.join("bin")).chain(std::env::split_paths(&path));
+    if let Ok(path) = std::env::join_paths(path) {
+        c.env("PATH", path);
+    }
     let features: Vec<&str> = [
         (cfg!(feature = "coreml"), "coreml"),
         (cfg!(feature = "directml"), "directml"),
