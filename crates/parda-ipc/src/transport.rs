@@ -10,10 +10,8 @@ use std::{
 use interprocess::{
     ConnectWaitMode,
     local_socket::{
-        ConnectOptions, ListenerOptions, Name, Stream,
-        prelude::*,
-        tokio::Stream as AsyncStream,
-        traits::tokio::{Listener as _, Stream as _},
+        ConnectOptions, ListenerOptions, Name, Stream, prelude::*, tokio::Stream as AsyncStream,
+        traits::tokio::Listener as _,
     },
 };
 use serde::Serialize;
@@ -380,6 +378,8 @@ fn listener_options(name: Name<'_>) -> io::Result<ListenerOptions<'_>> {
 
 #[cfg(unix)]
 async fn prepare_runtime(runtime_dir: &Path, name: &Name<'_>) -> io::Result<()> {
+    use interprocess::local_socket::traits::tokio::Stream as _;
+
     use std::{
         fs,
         os::unix::fs::{DirBuilderExt, FileTypeExt, PermissionsExt},
