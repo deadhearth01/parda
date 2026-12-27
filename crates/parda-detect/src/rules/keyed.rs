@@ -23,8 +23,10 @@ enum Value {
     Code(usize, usize, usize, usize),
     /// Like `Code`, with single spaces, dashes or slashes inside.
     Spaced(usize, usize, usize),
-    /// A user name.
+    /// A user name; after a weaker label, where much else can follow.
     Handle,
+    /// The same after "user name": anything that is no word.
+    User,
     /// An address up to the end of the line or sentence.
     Address,
     /// A postal code.
@@ -93,6 +95,18 @@ static KEYED: &[Keyed] = &[
         words: "vehicle|car|bike|scooter|gaadi|gadi|registration number|rc",
     },
     Keyed {
+        kind: K::IndianVehicleReg,
+        pack: Packs::GLOBAL,
+        value: Value::Spaced(4, 14, 2),
+        words: "license plate|licence plate|license plate number|number plate|plate number|plate no|plate",
+    },
+    Keyed {
+        kind: K::IndianVehicleReg,
+        pack: Packs::GLOBAL,
+        value: Value::Code(11, 18, 3, 3),
+        words: "vin|vehicle identifier|vehicle identification number|vehicle id|chassis number|chassis no|engine number|engine no",
+    },
+    Keyed {
         kind: K::HealthId,
         pack: Packs::INDIA,
         value: Value::Number(10, 14),
@@ -126,6 +140,12 @@ static KEYED: &[Keyed] = &[
     Keyed {
         kind: K::BankAccount,
         pack: Packs::GLOBAL,
+        value: Value::Spaced(7, 24, 7),
+        words: "account number|account no|bank account",
+    },
+    Keyed {
+        kind: K::BankAccount,
+        pack: Packs::GLOBAL,
         value: Value::Number(6, 18),
         words: "account|accounts|acct|a/c|ac no|acc no|acc|khata|खाता|खाते|cuenta|konto|kontonummer|compte|conta",
     },
@@ -133,7 +153,7 @@ static KEYED: &[Keyed] = &[
         kind: K::BankAccount,
         pack: Packs::GLOBAL,
         value: Value::Number(6, 9),
-        words: "routing|aba|sort code|bsb|transit number",
+        words: "routing|routing number|aba|sort code|bsb|transit number",
     },
     Keyed {
         kind: K::BankAccount,
@@ -151,7 +171,7 @@ static KEYED: &[Keyed] = &[
         kind: K::Secret,
         pack: Packs::SECRETS,
         value: Value::Number(3, 4),
-        words: "cvv|cvc|cvv2|cvc2|security code",
+        words: "cvv|cvc|cvv2|cvc2|cvv code|security code|card verification value",
     },
     Keyed {
         kind: K::Secret,
@@ -162,7 +182,7 @@ static KEYED: &[Keyed] = &[
     Keyed {
         kind: K::Secret,
         pack: Packs::SECRETS,
-        value: Value::Number(4, 4),
+        value: Value::Number(4, 6),
         words: "pin|पिन",
     },
     Keyed {
@@ -187,25 +207,31 @@ static KEYED: &[Keyed] = &[
         kind: K::DeviceId,
         pack: Packs::GLOBAL,
         value: Value::Spaced(6, 40, 3),
-        words: "serial number|serial no|device id|deviceid|device_id|udid|android id|android_id",
+        words: "serial number|serial no|device identifier|device id|deviceid|device_id|udid|android id|android_id",
+    },
+    Keyed {
+        kind: K::Username,
+        pack: Packs::GLOBAL,
+        value: Value::User,
+        words: "username|user name|user_name|login id|login_id|loginid|login name|screen name",
     },
     Keyed {
         kind: K::Username,
         pack: Packs::GLOBAL,
         value: Value::Handle,
-        words: "username|user name|user_name|userid|user id|user_id|login id|login_id|loginid|screen name|handle|instagram|insta id|insta|twitter|telegram|snapchat|discord|skype|skype id|ig|github username|linkedin id",
+        words: "userid|user id|user_id|handle|instagram|insta id|insta|twitter|telegram|snapchat|discord|skype|skype id|ig|github username|linkedin id",
     },
     Keyed {
         kind: K::PersonalId,
         pack: Packs::GLOBAL,
         value: Value::Spaced(4, 24, 3),
-        words: "employee id|employee_id|employeeid|emp id|emp_id|empid|employee code|emp code|employee number|staff id|student id|student_id|roll number|roll no|enrollment number|enrolment number|enrollment no|admission number|registration no|hall ticket|policy number|policy no|membership number|membership id|member id|member_id|customer id|customer_id|cust id|crn|cif|claim number|claim no|case number|folio number|folio no|demat account|dp id|client id|frequent flyer|pnr",
+        words: "employee|badge number|badge id|unique identifier|certificate number|certificate no|certificate id|certificate license number|customer number|customer no|customer|participant id|applicant id|loan number|loan no|employee id|employee_id|employeeid|emp id|emp_id|empid|employee code|emp code|employee number|staff id|student id|student_id|roll number|roll no|enrollment number|enrolment number|enrollment no|admission number|registration no|hall ticket|policy number|policy no|membership number|membership id|member id|member_id|customer id|customer_id|cust id|crn|cif|claim number|claim no|case number|folio number|folio no|demat account|dp id|client id|frequent flyer|pnr",
     },
     Keyed {
         kind: K::HealthId,
         pack: Packs::GLOBAL,
         value: Value::Spaced(4, 20, 3),
-        words: "mrn|medical record number|medical record no|patient id|patient_id|patientid|uhid|insurance id|insurance number|health insurance",
+        words: "mrn|medical record number|medical record no|medical record|health plan beneficiary number|health plan beneficiary|health plan number|health plan id|beneficiary number|beneficiary id|hpbn|insurance policy number|subscriber id|patient number|patient|patient id|patient_id|patientid|uhid|insurance id|insurance number|health insurance",
     },
     Keyed {
         kind: K::Address,
@@ -394,6 +420,27 @@ fn filler(w: &str) -> bool {
             | "please"
             | "note"
             | "to"
+            | "of"
+            | "such"
+            | "like"
+            | "e"
+            | "g"
+            | "eg"
+            | "example"
+            | "ending"
+            | "in"
+            | "being"
+            | "using"
+            | "used"
+            | "numbered"
+            | "assigned"
+            | "provided"
+            | "set"
+            | "reads"
+            | "called"
+            | "which"
+            | "identifier"
+            | "identifiers"
     )
 }
 
@@ -488,6 +535,39 @@ static KEYWORDS: LazyLock<Keywords> = LazyLock::new(|| {
     Keywords { ac, hits }
 });
 
+#[derive(Debug, Clone, Copy)]
+enum Header {
+    Keyed(usize),
+    Secret,
+}
+
+/// Labels as table headers. Words that head other columns as well ("card",
+/// "number", "plate") need the rest of their label.
+static HEADERS: LazyLock<std::collections::HashMap<&'static str, Header>> = LazyLock::new(|| {
+    const VAGUE: &[&str] = &[
+        "number", "card", "call", "contact", "handle", "vehicle", "car", "account", "accounts",
+        "pan", "tan", "employee", "customer", "patient", "cell", "nid", "nie", "epic", "uid",
+        "crn", "cif",
+    ];
+    let mut m = std::collections::HashMap::new();
+    for (i, k) in KEYED.iter().enumerate() {
+        for w in k.words.split('|').filter(|w| !VAGUE.contains(w)) {
+            m.insert(w, Header::Keyed(i));
+        }
+    }
+    for (w, plain) in secrets::CREDENTIALS {
+        if *plain
+            || matches!(
+                *w,
+                "api key" | "secret key" | "access key" | "secret" | "token"
+            )
+        {
+            m.insert(w, Header::Secret);
+        }
+    }
+    m
+});
+
 impl Scan<'_> {
     pub(super) fn keywords(&mut self) {
         let kw = &*KEYWORDS;
@@ -523,6 +603,15 @@ impl Scan<'_> {
                 }
                 Hit::Keyed(i) => {
                     let k = &KEYED[i];
+                    // "Employee IDs", "SSNs"
+                    let end = if matches!(self.byte(end), b's' | b'S')
+                        && !self.byte(end + 1).is_ascii_alphanumeric()
+                        && end - start >= 3
+                    {
+                        end + 1
+                    } else {
+                        end
+                    };
                     if self.packs.has(k.pack) && self.word_end(end) && self.word_start(start) {
                         self.keyed(k, end);
                     }
@@ -605,17 +694,25 @@ impl Scan<'_> {
                         .unwrap_or(rest.len());
                     let w = rest[..n].to_lowercase();
                     // `panNumber`, `cardNo`
-                    if filler(&w) && !rest[n..].starts_with(|c: char| c.is_ascii_digit()) {
+                    // `ID-102-Y` is a value that begins like a label.
+                    if rest[..n].bytes().all(|c| c.is_ascii_uppercase())
+                        && matches!(rest.as_bytes().get(n), Some(b'-'))
+                        && rest[n + 1..].starts_with(|c: char| c.is_ascii_digit())
+                    {
+                        return at;
+                    }
+                    if names && matches!(w.as_str(), "of" | "for" | "on" | "associated") {
+                        match self.over_clause(at + n).or_else(|| self.over_name(at + n)) {
+                            Some(e) => at = e,
+                            None if w == "of" => at += n,
+                            None => return at,
+                        }
+                    } else if filler(&w) && !rest[n..].starts_with(|c: char| c.is_ascii_digit()) {
                         words += 1;
-                        if words > 6 {
+                        if words > 7 {
                             return at;
                         }
                         at += n;
-                    } else if names && matches!(w.as_str(), "of" | "for") {
-                        match self.over_name(at + n) {
-                            Some(e) => at = e,
-                            None => return at,
-                        }
                     } else {
                         return at;
                     }
@@ -662,6 +759,141 @@ impl Scan<'_> {
         (n > 0).then_some(e)
     }
 
+    /// "… for record keeping is X", "… associated with her case is X": what
+    /// follows the "is", when it comes soon and in the same sentence.
+    fn over_clause(&self, at: usize) -> Option<usize> {
+        let mut to = (at + 56).min(self.text.len());
+        while !self.text.is_char_boundary(to) {
+            to -= 1;
+        }
+        let s = &self.text[at..to];
+        let s = &s[..s.find(['.', '\n', ';', '!', '?', ',']).unwrap_or(s.len())];
+        [" is ", " was ", " are "]
+            .iter()
+            .filter_map(|w| s.find(w).map(|i| i + w.len()))
+            .min()
+            .map(|i| at + i)
+    }
+
+    /// Values under their label in a pasted table.
+    pub(super) fn tables(&mut self) {
+        let of = |h: &str| {
+            let l = crate::table::label(h);
+            let l = l.as_str();
+            HEADERS
+                .get(l)
+                .or_else(|| HEADERS.get(l.strip_suffix('s').unwrap_or(l)))
+                .copied()
+        };
+        for col in crate::table::columns(self.text, |h| of(h).is_some()) {
+            let Some(h) = of(col.header) else { continue };
+            for (a, z) in col.cells {
+                match h {
+                    Header::Keyed(i) => {
+                        let k = &KEYED[i];
+                        if !self.packs.has(k.pack) {
+                            continue;
+                        }
+                        let v = self.str(a, z);
+                        let plain = v.bytes().all(|c| {
+                            c.is_ascii_alphanumeric() || matches!(c, b'_' | b'.' | b'-' | b'@')
+                        });
+                        let found = match k.value {
+                            Value::User | Value::Handle => (plain
+                                && v.len() >= 3
+                                && v.contains(|c: char| c.is_ascii_alphabetic()))
+                            .then_some((a, z)),
+                            Value::Postcode => self.postcode_value(a),
+                            Value::Address => self.address_value(a),
+                            _ => self.listed(k, a),
+                        };
+                        if let Some((s, e)) = found
+                            && e <= z
+                        {
+                            self.push(s, e, k.kind.clone(), 0.85, true);
+                        }
+                    }
+                    Header::Secret => {
+                        let v = self.str(a, z);
+                        if self.packs.has(Packs::SECRETS)
+                            && (4..=128).contains(&v.len())
+                            && !v.contains(char::is_whitespace)
+                            && !v.bytes().all(|c| c == b'*' || c == b'x')
+                            && crate::names::lexicon::lookup(v.to_lowercase().as_bytes())
+                                & crate::names::lexicon::WORD
+                                == 0
+                        {
+                            self.push_loose(a, z, K::Secret, 0.8);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// The value of `k` at `at`, where a list goes on.
+    fn listed(&self, k: &Keyed, at: usize) -> Option<(usize, usize)> {
+        match k.value {
+            Value::Number(min, max) => self.number_value(at, min, max),
+            Value::Code(min, max, d, l) => self.code_value(at, min, max, d, l),
+            Value::Spaced(min, max, d) => self.spaced_value(at, min, max, d),
+            Value::Vpa => self.vpa_value(at),
+            _ => None,
+        }
+    }
+
+    /// "Employee IDs A1, A2 and A3": the values after the first one.
+    fn list(&mut self, k: &Keyed, first: (usize, usize)) {
+        let (mut s, mut e) = first;
+        for _ in 0..64 {
+            let mut i = e;
+            while matches!(self.byte(i), b'`' | b'"' | b'\'' | b'*' | b')') {
+                i += 1;
+            }
+            let mut sep = false;
+            if matches!(self.byte(i), b',' | b';' | b'/' | b'&' | b'|') {
+                sep = true;
+                i += 1;
+            }
+            while matches!(
+                self.byte(i),
+                b' ' | b'`' | b'"' | b'\'' | b'*' | b'(' | b'&' | b'\n'
+            ) && i < e + 6
+            {
+                i += 1;
+            }
+            for w in ["and ", "or ", "und ", "y "] {
+                if self.text[i.min(self.text.len())..].starts_with(w) {
+                    sep = true;
+                    i += w.len();
+                    while matches!(self.byte(i), b'`' | b'"' | b'\'' | b'*') {
+                        i += 1;
+                    }
+                    break;
+                }
+            }
+            if !sep || !self.text.is_char_boundary(i) {
+                return;
+            }
+            let Some((a, b)) = self.listed(k, i) else {
+                return;
+            };
+            // The same kind of thing: as many letters and digits, or nearly.
+            let count = |s: usize, e: usize| {
+                let v = self.str(s, e).as_bytes();
+                let d = v.iter().filter(|c| c.is_ascii_digit()).count() as i32;
+                let l = v.iter().filter(|c| c.is_ascii_alphabetic()).count() as i32;
+                (d, l)
+            };
+            let ((d1, l1), (d2, l2)) = (count(s, e), count(a, b));
+            if (d1 - d2).abs() > 3 || (l1 - l2).abs() > 2 || (l1 == 0) != (l2 == 0) && d2 < 6 {
+                return;
+            }
+            self.push(a, b, k.kind.clone(), 0.85, true);
+            (s, e) = (a, b);
+        }
+    }
+
     fn keyed(&mut self, k: &Keyed, end: usize) {
         let at = match k.value {
             Value::Address => {
@@ -671,14 +903,18 @@ impl Scan<'_> {
             _ => self.skip_filler(end, true),
         };
         // `"\nPAN\nVoter ID"`, a value glued to the keyword …
-        if at == end && !matches!(k.value, Value::Handle) && !self.byte(end).is_ascii_digit() {
+        if at == end
+            && !matches!(k.value, Value::Handle | Value::User)
+            && !self.byte(end).is_ascii_digit()
+        {
             return;
         }
         let value = match k.value {
             Value::Number(min, max) => self.number_value(at, min, max),
             Value::Code(min, max, d, l) => self.code_value(at, min, max, d, l),
             Value::Spaced(min, max, d) => self.spaced_value(at, min, max, d),
-            Value::Handle => self.handle_value(end, at),
+            Value::Handle => self.handle_value(end, at, false),
+            Value::User => self.handle_value(end, at, true),
             Value::Postcode => self.postcode_value(at),
             Value::Vpa => self.vpa_value(at),
             Value::Address => None,
@@ -686,6 +922,7 @@ impl Scan<'_> {
         let Some((s, e)) = value else { return };
         // "pin 1234" needs to read like a value; "otp", "cvv" do not.
         self.push(s, e, k.kind.clone(), 0.9, true);
+        self.list(k, (s, e));
     }
 
     fn number_value(&self, at: usize, min: usize, max: usize) -> Option<(usize, usize)> {
@@ -732,7 +969,7 @@ impl Scan<'_> {
         (!decimal
             && !tail.starts_with('%')
             && !self.date_like(a)
-            && !(min == 4 && max == 4 && self.year_like(a, b)))
+            && !(min == 4 && max <= 6 && self.year_like(a, b)))
         .then_some((a, b))
     }
 
@@ -750,6 +987,9 @@ impl Scan<'_> {
                     c.is_ascii_digit()
                 }
             })
+            && !t.get(10).is_some_and(u8::is_ascii_digit)
+            && matches!(&t[5..7], [b'0', b'1'..=b'9'] | [b'1', b'0'..=b'2'])
+            && t[8] <= b'3'
     }
 
     fn code_value(
@@ -825,7 +1065,7 @@ impl Scan<'_> {
         ((min..=max).contains(&len) && digits(v) >= d && !self.date_like(at)).then_some((at, e))
     }
 
-    fn handle_value(&self, end: usize, at: usize) -> Option<(usize, usize)> {
+    fn handle_value(&self, end: usize, at: usize, user: bool) -> Option<(usize, usize)> {
         // Only after a separator or an `@`.
         let gap = self.str(end, at);
         let mention = self.byte(at) == b'@';
@@ -861,9 +1101,18 @@ impl Scan<'_> {
         }
         let camel = v.bytes().any(|c| c.is_ascii_uppercase())
             && v.starts_with(|c: char| c.is_ascii_lowercase());
+        // `| User Name | Email |`: the next header.
+        if gap.contains('|') && !digit && !sep && v.starts_with(|c: char| c.is_ascii_uppercase()) {
+            return None;
+        }
+        let word = crate::names::lexicon::lookup(v.to_ascii_lowercase().as_bytes());
+        let odd = user
+            && v.len() >= 5
+            && word & (crate::names::lexicon::WORD | crate::names::lexicon::OTHER) == 0
+            && v.bytes().all(|c| c.is_ascii_alphanumeric());
         (alpha
             && !camel
-            && (mention || digit && v.len() >= 4 || named)
+            && (mention || digit && v.len() >= 4 || named || odd)
             && !(sep && !digit && !named && !mention))
             .then_some((s, s + v.len()))
     }

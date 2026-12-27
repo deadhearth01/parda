@@ -76,7 +76,12 @@ impl Scan<'_> {
             while self.byte(e).is_ascii_digit() {
                 e += 1;
             }
-            if e == at || !self.free_after(e) {
+            // "527-349-9987x13943": an extension may be glued on.
+            let extension = g.n >= 2
+                && e - at == 4
+                && self.byte(e) == b'x'
+                && self.byte(e + 1).is_ascii_digit();
+            if e == at || !(extension || self.free_after(e)) {
                 break;
             }
             g.start[g.n] = at;
@@ -164,6 +169,20 @@ impl Scan<'_> {
         let mut hits: Vec<(usize, K, f32, &'static [&'static str])> = Vec::new();
 
         if self.packs.has(Packs::GLOBAL) {
+            // Written like a card, but with a wrong digit: a typo, or made up.
+            let card_like = match self.bytes[start] {
+                b'2'..=b'6' if g.shape(&[4, 4, 4, 4]) => Some(4),
+                b'3' if g.shape(&[4, 4, 4, 3]) => Some(4),
+                b'3' if g.shape(&[4, 6, 5]) => Some(3),
+                _ => None,
+            };
+            if let Some(k) = card_like
+                && matches!(g.sep[1], b' ' | b'-')
+                && !whole(k).flat()
+            {
+                self.push(start, g.end[k - 1], K::CreditCard, 0.6, false);
+                found = found.max(g.end[k - 1]);
+            }
             // Cards: one run, or groups of four (4-6-5 for Amex).
             let mut n = 0;
             for k in 1..=g.n.min(6) {
@@ -298,6 +317,8 @@ impl Scan<'_> {
                         && (k > 1 && g.len(0) == 2 || k == 1 && !validators::verhoeff(d.as_str()))
                 }
                 11 if first == b'1' && k == 4 => g.shape(&[1, 3, 3, 4]),
+                // 001-527-349-9987
+                13 if k == 4 && self.bytes[start..].starts_with(b"001") => g.shape(&[3, 3, 3, 4]),
                 // 0091 98765 43210
                 14 if self.bytes[start..].starts_with(b"0091") => true,
                 8 if k == 2 && g.shape(&[4, 4]) => {

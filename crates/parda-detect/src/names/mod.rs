@@ -116,6 +116,7 @@ impl Detector for NameDetector {
         pass.repeats();
         let mut out = pass.out;
         fields::detect(text, &mut out);
+        fields::tables(text, &mut out);
         scripts::detect(text, &toks, &mut out);
         out.sort_by_key(|d| (d.span.start, std::cmp::Reverse(d.span.end)));
         // Drop findings inside a longer one.
@@ -295,6 +296,14 @@ fn case_of(w: &str) -> Case {
         (1, 0) => Case::Initial,
         (_, 0) => Case::Upper,
         _ if !first_upper || bad => Case::Mixed,
+        // "McKenzie", "MacDonald"
+        _ if w
+            .strip_prefix("Mc")
+            .or_else(|| w.strip_prefix("Mac"))
+            .is_some_and(|r| r.len() >= 3 && r.starts_with(char::is_uppercase) && upper == 2) =>
+        {
+            Case::Title
+        }
         // `USAir`, `DBs`: several capitals first.
         _ if w.chars().take(3).filter(|c| c.is_uppercase()).count() >= 2
             && !w.contains(is_apostrophe)
@@ -531,7 +540,27 @@ impl Pass<'_> {
                     && self.joined(i + 1)
                     && self.toks[i + 1].case == Case::Title
                     && !matches!(self.class(i + 1), Class::Word | Class::Weak);
-                (cap && (matches!(first, Class::Strong | Class::Weak | Class::Likely) || pair)
+                // "Student Loan", "Patient Record", "Dear Loan Officer": the
+                // word means itself.
+                let word = first == Class::Weak && t.flags & WORD != 0 && {
+                    let p = &self.toks[i - 1];
+                    let greeting = matches!(
+                        Folded::new(self.word(i - 1)).as_str(),
+                        "hi" | "hello"
+                            | "hey"
+                            | "dear"
+                            | "thanks"
+                            | "regards"
+                            | "cheers"
+                            | "namaste"
+                    );
+                    let title = self.joined(i + 1)
+                        && self.toks[i + 1].capital()
+                        && self.class(i + 1) == Class::Word;
+                    title || !greeting && p.case == Case::Title && t.gap == Gap::Space
+                };
+                (cap && !word
+                    && (matches!(first, Class::Strong | Class::Weak | Class::Likely) || pair)
                     || t.case == Case::Lower && first == Class::Strong && self.word(i).len() >= 4)
                     && !self.stop(i)
                     && !(first == Class::Weak && self.place_like(i))
@@ -774,7 +803,16 @@ impl Pass<'_> {
             return false;
         }
         if hi > lo {
-            return true;
+            // "Phase I ESA": a lone capital and an acronym.
+            let short = (lo..=hi).all(|i| {
+                self.toks[i].case == Case::Initial
+                    && !self.text[self.toks[i].end..].starts_with('.')
+                    || self.toks[i].case == Case::Upper && self.word(i).len() <= 4
+            });
+            // … and "GB RAM": one of them is no name at all.
+            let odd = (lo..=hi)
+                .any(|i| self.toks[i].case == Case::Initial || self.toks[i].flags & NAME == 0);
+            return !(short && odd);
         }
         let t = &self.toks[lo];
         debug_assert_eq!(class[lo - a], Class::Strong);
@@ -824,7 +862,15 @@ impl Pass<'_> {
             0 => {}
             1 => {
                 let w = words[0];
+                // "Student Loan": the word means itself.
+                let itself = w > 0
+                    && self.toks[w].flags & WORD != 0
+                    && self.toks[w].gap == Gap::Space
+                    && self.toks[w - 1].case == Case::Title
+                    && self.toks[w - 1].flags & (WORD | OTHER) != 0
+                    && self.toks[w - 1].cues & cues::TITLE == 0;
                 let name = match at(w) {
+                    Class::Weak if itself => false,
                     Class::Weak => {
                         self.toks[w].flags & FIRST != 0
                             && !self.place_like(w)
@@ -873,12 +919,27 @@ impl Pass<'_> {
                     && self.toks[words[n - 1]].flags & LAST != 0
                     && !self.place_like(words[0]);
                 let unknown = words.iter().filter(|&&i| at(i) == Class::Unknown).count();
+                // "Madison Hicks" on a line of its own, or where a person
+                // is meant: the first word is a town too, but the second is
+                // a family name.
+                let alone = self.sentence_start(k)
+                    && self.toks.get(e).is_none_or(|t| t.gap == Gap::Sentence);
+                let town_name = n == 2
+                    && e - k == 2
+                    && b - a == 2
+                    && self.toks[words[0]].flags & FIRST != 0
+                    && self.toks[words[1]].flags & LAST != 0
+                    && self.toks[words[1]].flags & OTHER == 0
+                    && (alone || self.toks[words[1]].flags & WORD == 0);
                 let ok = if upper {
                     context && likely + usize::from(weak_pair) > 0 && !heading
                 } else if heading {
                     false
-                } else if weak_pair {
+                } else if town_name {
                     true
+                } else if weak_pair {
+                    // "Summer Sale": both are everyday words.
+                    context || words.iter().any(|&i| self.toks[i].flags & WORD == 0)
                 } else {
                     // Two unseen words: both must look like names, or one of
                     // them where the sentence is about a person.

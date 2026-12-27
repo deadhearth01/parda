@@ -121,7 +121,9 @@ pub(super) fn detect(text: &str, out: &mut Vec<Detection>) {
         if m.start() < done {
             continue;
         }
-        let Some(value_at) = after_separator(text, m.end()) else {
+        let Some(value_at) =
+            after_separator(text, m.end()).or_else(|| said_name(text, m.start(), m.end()))
+        else {
             continue;
         };
         let word = &text[m.start()..m.end()];
@@ -143,12 +145,39 @@ pub(super) fn detect(text: &str, out: &mut Vec<Detection>) {
                 "naam" | "surname" | "holder" | "s/o" | "d/o" | "w/o" | "c/o"
             );
         let bare = !(whole || previous_is_person(before));
+        // In `| Patient Name | Date |` the next cell is a header as well.
+        let cell = text[m.end()..value_at].contains('|');
         if bare && camel {
             continue;
         }
         let value = value_run(text, value_at);
+        // "Beneficiary Name: Percentage:", "| Patient Name | Age | Sex |":
+        // the next label.
+        if !value.contains(' ') && {
+            let f = lookup(Folded::new(value).bytes());
+            f & NAME == 0 && f & (WORD | OTHER) != 0
+        } {
+            continue;
+        }
         let quoted = text[..value_at].ends_with(['"', '\'', '“']);
-        if let Some(len) = name_length(value, bare, quoted) {
+        let new_word = || {
+            let f = Folded::new(value);
+            !bare
+                && !value.contains(' ')
+                && value.chars().count() >= 4
+                && value.starts_with(char::is_uppercase)
+                && value.chars().skip(1).all(char::is_lowercase)
+                && lookup(f.bytes()) == 0
+        };
+        let length =
+            if cell && !value.contains(' ') && lookup(Folded::new(value).bytes()) & WORD != 0 {
+                None
+            } else if cell {
+                name_length(value, true, false).or_else(|| new_word().then_some(value.len()))
+            } else {
+                name_length(value, bare, quoted)
+            };
+        if let Some(len) = length {
             let span = Span::new(value_at, value_at + len);
             // `name=ravi_1`, `name: foo/bar`: not a plain word.
             let tail = text[span.end..].chars().next();
@@ -163,6 +192,95 @@ pub(super) fn detect(text: &str, out: &mut Vec<Detection>) {
     }
 }
 
+/// "the first name Tuguldur, last name Tugs": nothing but a space between.
+fn said_name(text: &str, start: usize, end: usize) -> Option<usize> {
+    let r = text[end..].strip_prefix(' ')?;
+    let which = last_word(&text[..start]);
+    let ok = [
+        "first", "last", "full", "middle", "given", "family", "maiden",
+    ]
+    .iter()
+    .any(|w| w.eq_ignore_ascii_case(which));
+    let w = &r[..r.find(|c: char| !c.is_alphabetic()).unwrap_or(r.len())];
+    let flags = lookup(Folded::new(w).bytes());
+    let heading = text[..start].ends_with(' ') && text[start..].starts_with('N');
+    (ok && !heading && w.len() >= 3 && w.starts_with(char::is_uppercase))
+        .then_some(())
+        .filter(|()| flags & (WORD | OTHER) == 0 || flags & NAME != 0 && flags & WORD == 0)
+        .map(|()| end + 1)
+}
+
+/// Column headers over people's names.
+fn person_header(h: &str) -> Option<bool> {
+    let h = crate::table::label(h);
+    if matches!(h.as_str(), "name" | "names" | "naam" | "नाम") {
+        return Some(true);
+    }
+    let (rest, last) = h.rsplit_once(' ').unwrap_or(("", &h));
+    let people = [
+        "employee",
+        "customer",
+        "patient",
+        "student",
+        "contact",
+        "client",
+        "manager",
+        "tenant",
+        "guest",
+        "member",
+        "applicant",
+        "candidate",
+        "attendee",
+        "surname",
+        "assignee",
+        "teacher",
+        "doctor",
+        "nominee",
+        "passenger",
+        "participant",
+        "reviewer",
+        "technician",
+        "instructor",
+        "supervisor",
+        "lastname",
+        "firstname",
+        "fullname",
+    ];
+    let named = matches!(last, "name" | "names" | "naam")
+        && is_person_label(rest.rsplit(' ').next().unwrap_or(""));
+    (named || rest.is_empty() && people.contains(&last.trim_end_matches('s'))).then_some(false)
+}
+
+/// The name cells of pasted tables.
+pub(super) fn tables(text: &str, out: &mut Vec<Detection>) {
+    for col in crate::table::columns(text, |h| person_header(h).is_some()) {
+        let bare = person_header(col.header).unwrap_or(true);
+        for (a, z) in col.cells {
+            let value = value_run(text, a);
+            // The whole cell is a name, or it is something else.
+            if a + value.len() != z && !text[a..z].contains(',') || value.len() > 60 {
+                continue;
+            }
+            let value = &text[a..z.min(a + value.len())];
+            if let Some(n) = name_length(value, bare, false)
+                && n == value.len()
+                && !lone_word(value)
+            {
+                out.push(person(Span::new(a, a + n), 0.9));
+            }
+        }
+    }
+}
+
+/// `Active`, `N/A`, `TBD`: a cell with one ordinary word or an acronym.
+fn lone_word(v: &str) -> bool {
+    !v.contains(' ') && {
+        let f = lookup(Folded::new(v).bytes());
+        f & NAME == 0
+            && (f & (WORD | OTHER) != 0 || v.len() <= 4 && !v.contains(char::is_lowercase))
+    }
+}
+
 /// Position of the value when `at` (the end of a label) is followed by a
 /// separator: `: `, ` = `, `": "`, `** - `, ` is ` …
 fn after_separator(text: &str, at: usize) -> Option<usize> {
@@ -172,6 +290,11 @@ fn after_separator(text: &str, at: usize) -> Option<usize> {
     }
     let spaces = |s: &str| s.len() - s.trim_start_matches([' ', '\t', '\u{a0}']).len();
     let n = spaces(rest);
+    // `| First Name      | Julia |`
+    if let Some(r) = rest[n..].strip_prefix('|') {
+        let r = r.trim_start_matches([' ', '\t', '"', '*', '`']);
+        return (!r.starts_with(['\n', '\r', '|'])).then(|| text.len() - r.len());
+    }
     if n > 4 {
         return None;
     }
@@ -195,8 +318,8 @@ fn after_separator(text: &str, at: usize) -> Option<usize> {
     } else {
         return None;
     };
-    let sep = sep.trim_start_matches([' ', '\t', '\u{a0}']);
-    let sep = sep.trim_start_matches(['"', '\'', '“', '*', '`']);
+    // Quotes, and the end of `**First Name:** Julia`.
+    let sep = sep.trim_start_matches([' ', '\t', '\u{a0}', '"', '\'', '“', '*', '`', '_']);
     Some(text.len() - sep.len())
 }
 

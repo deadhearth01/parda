@@ -156,6 +156,12 @@ pub(super) const CREDENTIALS: &[(&str, bool)] = &[
     ("비밀번호", true),
     ("secret", false),
     ("token", false),
+    ("session id", false),
+    ("session_id", false),
+    ("sessionid", false),
+    ("session token", false),
+    ("session_token", false),
+    ("jwt", false),
     ("apikey", false),
     ("api key", false),
     ("api_key", false),
@@ -563,6 +569,25 @@ impl Scan<'_> {
                 i += 2;
             }
             let rest = &self.text[i..];
+            // "passwords such as X", "your password should be X"
+            for w in [
+                "such as ",
+                "like ",
+                "should be ",
+                "will be ",
+                "is set to ",
+                "set to ",
+                "e.g. ",
+                "e.g., ",
+                "for example ",
+                "is now ",
+            ] {
+                if rest.starts_with(w) {
+                    i += w.len() - 1;
+                    break;
+                }
+            }
+            let rest = &self.text[i..];
             // "password is X", "passcode hai X", "password - X", "password X"
             match rest.split_whitespace().next() {
                 Some(w @ ("is" | "was" | "hai" | "ist" | "es" | "है" | "-" | "–" | "to")) => {
@@ -611,6 +636,28 @@ impl Scan<'_> {
         for scheme in ["Bearer ", "bearer ", "Basic ", "basic ", "Token ", "token "] {
             if self.text[i..].starts_with(scheme) {
                 self.bearer(i + scheme.len());
+                return;
+            }
+        }
+        // "Forgot Password: Use the link", "Pass | Brakes |": a word in its
+        // everyday sense.
+        if quote == 0 {
+            let rest = &self.text[i..];
+            let w = &rest[..rest
+                .find(|c: char| !c.is_ascii_alphabetic())
+                .unwrap_or(rest.len())];
+            let tail = &rest[w.len()..];
+            let prose = tail
+                .strip_prefix(' ')
+                .is_some_and(|t| t.starts_with(|c: char| c.is_ascii_lowercase()));
+            let cell = self.str(end, i).contains('|');
+            if w.starts_with(|c: char| c.is_ascii_uppercase())
+                && (prose || cell && tail.trim_start().starts_with('|'))
+                && w.bytes().skip(1).all(|c| c.is_ascii_lowercase())
+                && crate::names::lexicon::lookup(w.to_ascii_lowercase().as_bytes())
+                    & crate::names::lexicon::WORD
+                    != 0
+            {
                 return;
             }
         }

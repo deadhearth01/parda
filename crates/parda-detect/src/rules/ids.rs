@@ -29,6 +29,37 @@ fn iban_len(country: &[u8]) -> Option<usize> {
     })
 }
 
+/// Prefixes that numbers of one organisation or another carry.
+const ID_PREFIXES: &[(&str, K)] = &[
+    ("EMP", K::PersonalId),
+    ("EMPID", K::PersonalId),
+    ("CUST", K::PersonalId),
+    ("CUS", K::PersonalId),
+    ("CID", K::PersonalId),
+    ("UID", K::PersonalId),
+    ("STU", K::PersonalId),
+    ("MEM", K::PersonalId),
+    ("POL", K::PersonalId),
+    ("CLM", K::PersonalId),
+    ("CERT", K::PersonalId),
+    ("LIC", K::DrivingLicence),
+    ("ACCT", K::BankAccount),
+    ("ACC", K::BankAccount),
+    ("MRN", K::HealthId),
+    ("MED", K::HealthId),
+    ("PAT", K::HealthId),
+    ("PT", K::HealthId),
+    ("HPBN", K::HealthId),
+];
+
+/// A vehicle identification number: 17 characters without I, O and Q, both
+/// letters and digits, the last ones mostly digits.
+fn vin(v: &str) -> bool {
+    let b = v.as_bytes();
+    let digits = b.iter().filter(|c| c.is_ascii_digit()).count();
+    !b.iter().any(|c| matches!(c, b'I' | b'O' | b'Q')) && (4..=14).contains(&digits)
+}
+
 impl Scan<'_> {
     /// The run `start..end` of letters and digits holds at least a digit, or
     /// is two capitals.
@@ -130,6 +161,131 @@ impl Scan<'_> {
         }
         if self.packs.has(Packs::GLOBAL) {
             self.wallet(start, end, run);
+            if seen == UPPER | DIGIT {
+                self.told_by_prefix(start, end);
+            }
+            if seen == UPPER | DIGIT && len == 17 && vin(run) {
+                let s = self.boost(start, 0.75, &["vin", "vehicle", "car", "chassis"]);
+                self.push(start, end, K::IndianVehicleReg, s, false);
+            }
+        }
+    }
+
+    /// `EMP545356`, `ACCT-7081325858`: numbers that say what they are.
+    pub(super) fn told_by_prefix(&mut self, start: usize, end: usize) {
+        let b = self.bytes;
+        if !self.packs.has(Packs::GLOBAL) || !self.free_before(start) {
+            return;
+        }
+        let run = &b[start..end];
+        let head = run.iter().take_while(|c| c.is_ascii_uppercase()).count();
+        let Some((_, kind)) = ID_PREFIXES
+            .iter()
+            .find(|(p, _)| p.as_bytes() == &run[..head])
+        else {
+            return;
+        };
+        let mut e = end;
+        if head == run.len() {
+            // `ACCT-7081325858`, `LIC-N4493030`, `ID-386-B`
+            if !matches!(self.byte(e), b'-' | b'_') {
+                return;
+            }
+            e += 1;
+            while self.byte(e).is_ascii_uppercase()
+                || self.byte(e).is_ascii_digit()
+                || self.byte(e) == b'-'
+                    && (self.byte(e + 1).is_ascii_digit() || self.byte(e + 1).is_ascii_uppercase())
+            {
+                e += 1;
+            }
+        }
+        let tail = &b[start + head..e];
+        let digits = tail.iter().filter(|c| c.is_ascii_digit()).count();
+        let longest = tail
+            .split(|c| !c.is_ascii_digit())
+            .map(<[u8]>::len)
+            .max()
+            .unwrap_or(0);
+        if digits >= 5 && longest >= 4 && e - start <= 32 {
+            self.push(start, e, kind.clone(), 0.7, false);
+        }
+    }
+
+    /// `diana.poole`, `ama_amoah`: a user name made of a first and a last
+    /// name.
+    pub(super) fn two_names(&mut self, start: usize, end: usize) {
+        use crate::names::lexicon::{AMBIG, NAME, WORD, lookup};
+        let b = self.bytes;
+        if end - start < 3
+            || !self.packs.has(Packs::GLOBAL)
+            || start > 0
+                && matches!(
+                    b[start - 1],
+                    b'/' | b'.' | b'-' | b'$' | b'\\' | b'#' | b'_'
+                )
+        {
+            return;
+        }
+        let from = end + 1;
+        let mut e = from;
+        while self.byte(e).is_ascii_lowercase() {
+            e += 1;
+        }
+        let next = self.byte(e);
+        let glued = matches!(next, b'(' | b'[' | b'@' | b'-' | b'/' | b'_' | b'=' | b':')
+            || next.is_ascii_alphanumeric()
+            || next == b'.' && self.byte(e + 1).is_ascii_alphanumeric();
+        if e - from < 3 || glued {
+            return;
+        }
+        let (first, last) = (lookup(&b[start..end]), lookup(&b[from..e]));
+        if first & NAME != 0 && first & (WORD | AMBIG) == 0 && last & NAME != 0 && last & WORD == 0
+        {
+            self.push(start, e, K::Username, 0.6, false);
+        }
+    }
+
+    /// `emma_1941`, `daniel67`, `gabriela.alfaro92`: a user name made of a
+    /// person's name.
+    pub(super) fn name_with_digits(&mut self, start: usize, end: usize) {
+        use crate::names::lexicon::{AMBIG, NAME, WORD, lookup};
+        let b = self.bytes;
+        // The run with the digits is the last; names may stand before it.
+        let digits = b[start..end]
+            .iter()
+            .rev()
+            .take_while(|c| c.is_ascii_digit())
+            .count();
+        if !(2..=4).contains(&digits) || end - start > 24 {
+            return;
+        }
+        let mut s = start;
+        while s > 0
+            && (b[s - 1].is_ascii_lowercase() || matches!(b[s - 1], b'_' | b'.'))
+            && end - s < 40
+        {
+            s -= 1;
+        }
+        let v = self.str(s, end - digits);
+        let named = v.split(['_', '.']).filter(|p| !p.is_empty()).all(|p| {
+            let f = lookup(p.as_bytes());
+            p.len() >= 4
+                && p.bytes().all(|c| c.is_ascii_lowercase())
+                && f & NAME != 0
+                && f & (WORD | AMBIG) == 0
+        });
+        // `daniel67.jpg`, `daniel67(`, `/daniel67`: files, code, paths.
+        let next = self.byte(end);
+        let file = next == b'.' && self.byte(end + 1).is_ascii_alphanumeric();
+        if named
+            && !v.trim_matches(['_', '.']).is_empty()
+            && !v.starts_with(['_', '.'])
+            && !file
+            && !matches!(next, b'(' | b'[' | b'@' | b'-' | b'/' | b'_' | b'=')
+            && !(s > 0 && matches!(b[s - 1], b'/' | b'-' | b'$' | b'\\' | b'#'))
+        {
+            self.push(s, end, K::Username, 0.6, false);
         }
     }
 
@@ -274,21 +430,21 @@ impl Scan<'_> {
         }
     }
 
-    /// `AB 12 34 56 C`
+    /// `AB 12 34 56 C`. With a prefix or suffix that is not issued
+    /// (`ZZ 113432 T`) it is still somebody's number.
     fn nino(&mut self, start: usize) {
         let b = self.bytes;
         let ok_first = |c: u8| b"ABCEGHJKLMNOPRSTWXYZ".contains(&c);
         let ok_second = |c: u8| b"ABCEGHJKLMNPRSTWXYZ".contains(&c);
-        if !(ok_first(b[start]) && ok_second(self.byte(start + 1))) {
+        if !(b[start].is_ascii_uppercase() && self.byte(start + 1).is_ascii_uppercase()) {
             return;
         }
         let prefix = &b[start..start + 2];
-        if [b"BG", b"GB", b"KN", b"NK", b"NT", b"TN", b"ZZ"]
-            .iter()
-            .any(|p| &p[..] == prefix)
-        {
-            return;
-        }
+        let issued = ok_first(prefix[0])
+            && ok_second(prefix[1])
+            && ![b"BG", b"GB", b"KN", b"NK", b"NT", b"TN", b"ZZ"]
+                .iter()
+                .any(|p| &p[..] == prefix);
         let (mut i, mut n) = (start + 2, 0);
         while n < 6 {
             if self.byte(i) == b' ' && n % 2 == 0 {
@@ -303,9 +459,13 @@ impl Scan<'_> {
         if self.byte(i) == b' ' {
             i += 1;
         }
-        if matches!(self.byte(i), b'A'..=b'D') {
-            let s = self.boost(start, 0.8, &["nino", "national insurance", "ni"]);
-            self.push(start, i + 1, K::UkNino, s, true);
+        match self.byte(i) {
+            b'A'..=b'D' if issued => {
+                let s = self.boost(start, 0.8, &["nino", "national insurance", "ni"]);
+                self.push(start, i + 1, K::UkNino, s, true);
+            }
+            b'A'..=b'Z' => self.push(start, i + 1, K::PersonalId, 0.6, false),
+            _ => {}
         }
     }
 

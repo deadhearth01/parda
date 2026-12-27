@@ -21,6 +21,9 @@ use crate::names::lexicon::{self, Folded};
 const ROADS: &str = "street|st|avenue|ave|road|rd|lane|ln|boulevard|blvd|nagar|marg|colony|salai|gali|chowk|vihar|enclave|society|apartments|apartment|residency|heights|towers|tower|layout|straße|strasse|str|rue|calle|via|viale|piazza|avenida|rua|ulica|ul|highway|hwy|parkway|pkwy|terrace|bagh|puram|peth|wadi|mohalla|bhavan|bhawan|niwas|sadan|nivas|chawl|bazar|bazaar|expressway|bypass|lines|extension|extn|phase|cross|main|mansion|manzil|villas|regency|crescent|cres|mews|ave|jalan|jl|via|laan|straat|weg|allee|platz|gasse|building|bldg|complex|estate|cantt|cantonment|chs";
 /// Street words that are also everyday words.
 const WEAK_ROADS: &str = "drive|dr|court|ct|place|pl|way|circle|cir|square|sq|trail|trl|park|hill|gate|view|close|row|walk|plaza|garden|gardens|city|village|house|villa|floor|loop|run|point|ridge|crossing";
+/// The rest of the street words in use. Most are landscape, so they count
+/// only in "95 Sanchez Copse": a number, a person's name, the word.
+const RARE_ROADS: &str = "alley|alleyway|annex|arcade|bend|bluff|bluffs|branch|bridge|brook|brooks|burg|burgs|byway|camp|canyon|cape|causeway|center|centers|centre|cliff|cliffs|common|commons|copse|corner|corners|course|cove|coves|creek|crest|croft|crossroad|curve|dale|dam|dene|divide|drives|esplanade|estates|falls|ferry|field|fields|flats|ford|fords|forest|forge|fork|forks|fort|freeway|gateway|glen|glens|green|greens|grove|groves|harbor|harbors|harbour|haven|hills|hollow|inlet|island|islands|isle|junction|junctions|keys|knoll|knolls|lake|lakes|landing|locks|lodge|mall|manor|manors|meadow|meadows|mill|mills|motorway|mount|mountain|mountains|neck|orchard|oval|overpass|paddock|parade|parks|parkways|pass|passage|path|pike|pines|plain|plains|port|ports|prairie|promenade|quay|ramp|ranch|rapids|ridges|rise|river|roads|route|shoal|shoals|shore|shores|siding|skyway|spring|springs|spur|spurs|squares|station|stravenue|stream|streets|summit|throughway|trace|track|trafficway|tunnel|turnpike|underpass|union|unions|vale|valley|valleys|viaduct|views|villages|ville|vista|walks|well|wells|wharf|yard";
 /// Words before a number: "Flat 12B", "House No. 45".
 const UNITS: &str = "flat|house|h.no|hno|h.no.|h no|plot|door|d.no|d.no.|dno|shop|apt|apt.|apartment|unit|suite|ste|ste.|room|block|blk|bldg|building|floor|villa|quarter|qtr|qtrs|bungalow|sector|sec|ward|survey|gat|lot|level|po box|p.o. box|office|wing|tower|khasra|bis|no.|house#|flat#";
 
@@ -30,6 +33,7 @@ const ROAD: u8 = 1;
 const WEAK: u8 = 2;
 const UNIT: u8 = 4;
 const LINK: u8 = 8;
+const RARE: u8 = 16;
 const LINKS: &str = "near|opp|opposite|behind|beside|next|off|above|below|de|la|le|del|du|des|da|do|di|der|van|den|of|the|no|number|to|&|st|upon|bis|dist|tal|taluka|district|p.o|post|pin|zip";
 
 type Table = HashMap<&'static [u8], u8, BuildHasherDefault<Fnv>>;
@@ -39,6 +43,7 @@ static WORDS: LazyLock<Table> = LazyLock::new(|| {
     for (bit, list) in [
         (ROAD, ROADS),
         (WEAK, WEAK_ROADS),
+        (RARE, RARE_ROADS),
         (UNIT, UNITS),
         (LINK, LINKS),
     ] {
@@ -162,6 +167,9 @@ impl Scan<'_> {
         }
         if kind & ROAD != 0 || compound_street(bare) {
             return Some(Part::Road);
+        }
+        if start == self.street_at {
+            return Some(Part::WeakRoad);
         }
         if kind & WEAK != 0 {
             return first.is_uppercase().then_some(Part::WeakRoad);
@@ -411,6 +419,8 @@ impl Scan<'_> {
             let Some(part) = self.piece(s, e) else { break };
             match part {
                 Part::Number | Part::Unit => best = s,
+                // "46925 Mills Brook": five digits, but a house number.
+                Part::Code if at == self.street_at => best = s,
                 Part::Code => break,
                 Part::Road | Part::WeakRoad | Part::Cap(_) | Part::Link => {}
             }
@@ -430,6 +440,10 @@ impl Scan<'_> {
         let w = self.str(s, e);
         let mut kind = kind_of(w);
         let mut end = e;
+        if kind & (WEAK | RARE) != 0 && self.after_numbered_name(s) {
+            self.street_at = s;
+            kind = WEAK;
+        }
         if kind & (ROAD | WEAK | UNIT) == 0 {
             let l = self.bytes[e - 1].to_ascii_lowercase();
             if l == b'a'
@@ -482,6 +496,45 @@ impl Scan<'_> {
             self.push(from, end, K::Address, 0.8, false);
             self.address_end = end;
         }
+    }
+
+    /// Does "95 Sanchez " or "46 Tanya J. Mills " stand right before `at`?
+    fn after_numbered_name(&self, at: usize) -> bool {
+        let b = self.bytes;
+        let mut e = at;
+        for n in 0..3 {
+            if e == 0 || b[e - 1] != b' ' {
+                return false;
+            }
+            e -= 1;
+            let mut s = e;
+            while s > 0 && (b[s - 1].is_ascii_alphanumeric() || b[s - 1] == b'-') {
+                s -= 1;
+            }
+            let w = self.str(s, e);
+            if w.is_empty() || !self.free_before(s) {
+                return false;
+            }
+            if w.bytes().all(|c| c.is_ascii_digit()) {
+                // Not a decimal, an amount, a list number of a sentence.
+                return n > 0
+                    && w.len() <= 5
+                    && !(s > 0 && matches!(b[s - 1], b'.' | b'$' | b'/' | b':' | b'-'));
+            }
+            let f = lexicon::lookup(Folded::new(w).bytes());
+            // "46925 Mills Brook", but not "3 Main fields".
+            let name = f & lexicon::NAME != 0
+                && (f & lexicon::WORD == 0
+                    || n > 0
+                    || b[at].is_ascii_uppercase()
+                        && s >= 4
+                        && b[s - 4..s - 1].iter().all(u8::is_ascii_digit));
+            if !(w.starts_with(|c: char| c.is_ascii_uppercase()) && name) {
+                return false;
+            }
+            e = s;
+        }
+        false
     }
 
     /// Does a number follow within a few bytes ("Flat 12", "House No. 45")?
@@ -542,7 +595,9 @@ impl Scan<'_> {
             || weak > 0
                 && named
                 && self.street_shape(v)
-                && (commas > 0 && caps >= 2 || self.living(v[0].start));
+                && (commas > 0 && caps >= 2
+                    || v.iter().any(|p| p.start == self.street_at)
+                    || self.living(v[0].start));
         // Trailing words after the last sure part stay only after a comma or
         // when they are places.
         ok.then(|| {
@@ -575,7 +630,10 @@ impl Scan<'_> {
             .iter()
             .position(|p| matches!(p.part, Part::Road | Part::WeakRoad));
         let Some(r) = road else { return false };
-        let before = v[..r].iter().rposition(|p| matches!(p.part, Part::Number));
+        let told = v[r].start == self.street_at;
+        let before = v[..r]
+            .iter()
+            .rposition(|p| p.part == Part::Number || told && p.part == Part::Code);
         let after = v[r + 1..]
             .iter()
             .position(|p| matches!(p.part, Part::Number | Part::Code));
@@ -708,9 +766,16 @@ impl Scan<'_> {
         if i == end {
             return;
         }
+        if let Some((s, e)) = self.address_value(i) {
+            self.push(s, e, K::Address, 0.9, false);
+        }
+    }
+
+    /// The address that starts at `i`, where a label says there is one.
+    pub(super) fn address_value(&self, i: usize) -> Option<(usize, usize)> {
         let v = self.grow_right(i, true);
         let has = |f: &dyn Fn(Part) -> bool| v.iter().any(|p| f(p.part));
-        let Some(last) = v.last() else { return };
+        let last = v.last()?;
         let commas = self.str(v[0].start, last.end).matches([',', '\n']).count();
         let number = has(&|p| matches!(p, Part::Number | Part::Code));
         let street = has(&|p| matches!(p, Part::Road | Part::WeakRoad | Part::Unit));
@@ -718,10 +783,10 @@ impl Scan<'_> {
         let caps = v.iter().filter(|p| matches!(p.part, Part::Cap(_))).count();
         let ok = number && (street || place && caps >= 1 || commas >= 1 && caps >= 1)
             || street && commas >= 1 && caps >= 1
-            || street && caps >= 1 && place
-            || commas >= 1 && place && caps >= 2;
-        if ok {
-            self.push(v[0].start, last.end, K::Address, 0.9, false);
-        }
+            || street && caps >= 2 && place
+            || commas >= 1 && place && caps >= 2
+            // "I reside at Ulitsa Seifullina, 34", "located at Ermou 56"
+            || number && (1..=4).contains(&caps) && v.len() == caps + 1;
+        ok.then_some((v[0].start, last.end))
     }
 }

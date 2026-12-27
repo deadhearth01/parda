@@ -10,6 +10,7 @@ pub mod rules;
 pub use rules::RuleDetector;
 
 pub mod names;
+mod table;
 pub use names::NameDetector;
 
 pub mod allow;

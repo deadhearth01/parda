@@ -2604,9 +2604,7 @@ mod tests {
         // A link in a string stays a link.
         let raw = r#"["https://x.example/?q=Ravi+K"]"#;
         let mut mark = |s: &mut String, _: Tier| *s = s.replace("Ravi", "[N 1]");
-        let out = read_text(raw, Role::Body, &r, &mut mark)
-            .unwrap()
-            .unwrap();
+        let out = read_text(raw, Role::Body, &r, &mut mark).unwrap().unwrap();
         assert!(out.contains("q=%5BN%201%5D"), "{out}");
     }
 

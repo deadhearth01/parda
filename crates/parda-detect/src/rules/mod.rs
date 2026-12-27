@@ -81,6 +81,9 @@ struct Scan<'a> {
     /// End of the last address found: words inside it open no other.
     address_end: usize,
     spelled_end: usize,
+    /// A word known to be a street word where it stands, though it is an
+    /// everyday one ("72 Jones drive").
+    street_at: usize,
 }
 
 impl<'a> Scan<'a> {
@@ -97,6 +100,16 @@ impl<'a> Scan<'a> {
             kind,
             score,
             source: Source::Rule { validated },
+        });
+    }
+
+    /// [`push`](Self::push) for a whole table cell, whatever is next to it.
+    fn push_loose(&mut self, start: usize, end: usize, kind: EntityKind, score: f32) {
+        self.out.push(Detection {
+            span: Span { start, end },
+            kind,
+            score,
+            source: Source::Rule { validated: false },
         });
     }
 
@@ -126,6 +139,54 @@ impl<'a> Scan<'a> {
         !self.text[at..].chars().next().is_some_and(is_word)
     }
 
+    /// Identifiers built like one already found: a record that says
+    /// "MRN MED20071555" once goes on about MED46187229 without a label.
+    fn siblings(&mut self) {
+        let mut shapes: Vec<(Vec<u8>, EntityKind)> = Vec::new();
+        for d in &self.out {
+            if matches!(
+                d.kind,
+                EntityKind::HealthId
+                    | EntityKind::PersonalId
+                    | EntityKind::BankAccount
+                    | EntityKind::DrivingLicence
+                    | EntityKind::DeviceId
+                    | EntityKind::IndianVehicleReg
+            ) && let Some(s) = shape(self.str(d.span.start, d.span.end))
+                && !shapes.iter().any(|(x, _)| *x == s)
+                && shapes.len() < 16
+            {
+                shapes.push((s, d.kind.clone()));
+            }
+        }
+        if shapes.is_empty() {
+            return;
+        }
+        let mut found = Vec::new();
+        let b = self.bytes;
+        let token = |c: u8| c.is_ascii_alphanumeric() || c == b'-';
+        let mut i = 0;
+        while i < b.len() {
+            if !token(b[i]) {
+                i += 1;
+                continue;
+            }
+            let start = i;
+            while i < b.len() && token(b[i]) {
+                i += 1;
+            }
+            if (6..=32).contains(&(i - start))
+                && let Some(s) = shape(self.str(start, i))
+                && let Some((_, k)) = shapes.iter().find(|(x, _)| *x == s)
+            {
+                found.push((start, i, k.clone()));
+            }
+        }
+        for (s, e, k) in found {
+            self.push(s, e, k, 0.65, false);
+        }
+    }
+
     /// Visit the maximal runs of ASCII letters and digits.
     fn runs(&mut self) {
         let b = self.bytes;
@@ -153,6 +214,12 @@ impl<'a> Scan<'a> {
             if end - start == 2 {
                 self.dashed_mac(start);
             }
+            if seen == UPPER && matches!(self.byte(end), b'-' | b'_') {
+                self.told_by_prefix(start, end);
+            }
+            if seen == LOWER && matches!(self.byte(end), b'.' | b'_') {
+                self.two_names(start, end);
+            }
             if seen & DIGIT == 0 {
                 self.address_word(start, end);
                 if matches!(end - start, 3..=6) && self.packs.has(Packs::GLOBAL) {
@@ -178,12 +245,42 @@ impl<'a> Scan<'a> {
                     self.coded_place(start, end);
                 }
             }
+            if seen & UPPER == 0 && self.packs.has(Packs::GLOBAL) {
+                self.name_with_digits(start, end);
+            }
             self.identifier(start, end, seen);
             if seen & (LOWER | UPPER) != 0 || end - start >= 20 {
                 self.random_token(start, end);
             }
         }
     }
+}
+
+/// What an identifier looks like: digits as `9`, a word of capitals in front
+/// as it is, other letters as `A`. `None` if too plain to recognise others by.
+fn shape(v: &str) -> Option<Vec<u8>> {
+    let b = v.as_bytes();
+    let digits = b.iter().filter(|c| c.is_ascii_digit()).count();
+    let head = b.iter().take_while(|c| c.is_ascii_uppercase()).count();
+    if digits < 5
+        || head == 0
+        || b.iter().any(|c| c.is_ascii_lowercase() || *c == b' ')
+        || !b.last().is_some_and(u8::is_ascii_alphanumeric)
+        || v.len() < 7
+    {
+        return None;
+    }
+    Some(
+        b.iter()
+            .enumerate()
+            .map(|(i, c)| match c {
+                b'0'..=b'9' => b'9',
+                _ if head >= 2 && i < head => *c,
+                b'A'..=b'Z' => b'A',
+                c => *c,
+            })
+            .collect(),
+    )
 }
 
 const DIGIT: u8 = 1;
@@ -301,12 +398,15 @@ impl RuleDetector {
             out: Vec::new(),
             address_end: 0,
             spelled_end: 0,
+            street_at: usize::MAX,
         };
         s.keywords();
         s.runs();
         s.at_signs();
         s.urls();
         s.colons();
+        s.tables();
+        s.siblings();
         s.out
     }
 }
