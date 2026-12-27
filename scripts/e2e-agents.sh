@@ -5,7 +5,7 @@
 # HTTPS). The mock must never see the data; the tool must show it.
 #
 #   npm install --prefix DIR @anthropic-ai/claude-code @openai/codex \
-#       @google/gemini-cli opencode-ai @qwen-code/qwen-code
+#       @google/gemini-cli opencode-ai @qwen-code/qwen-code @charmland/crush
 #   python3 -m venv VENV && VENV/bin/pip install llm openai anthropic google-genai
 #   AGENTS_PATH=DIR/node_modules/.bin:VENV/bin scripts/e2e-agents.sh
 #
@@ -127,6 +127,7 @@ have_sdks() { python3 -c 'import openai, anthropic, google.genai' 2>/dev/null; }
 )
 (
   try run-qwen "${R[@]}" qwen --auth-type openai -p &
+  try run-crush "${R[@]}" crush run &
   if have_sdks; then
     for s in openai anthropic gemini; do try "run-py-$s" "${R[@]}" python3 "$WORK/sdk.py" "$s" & done
   fi
