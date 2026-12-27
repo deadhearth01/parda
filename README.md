@@ -14,15 +14,15 @@
 
 <p align="center">
   <a href="#install"><img src="assets/readme/buttons/install.svg" alt="Install" height="42"></a>
-  <a href="assets/film/parda.mp4"><img src="assets/readme/buttons/film.svg" alt="Watch with sound" height="42"></a>
+  <a href="assets/film/parda.mp4?raw=true"><img src="assets/readme/buttons/film.svg" alt="Film with sound" height="42"></a>
   <a href="#how"><img src="assets/readme/buttons/how.svg" alt="How it works" height="42"></a>
   <a href="#results"><img src="assets/readme/buttons/results.svg" alt="Test results" height="42"></a>
   <a href="#docs"><img src="assets/readme/buttons/docs.svg" alt="Docs" height="42"></a>
 </p>
 
 <p align="center">
-  <a href="assets/film/parda.mp4"><img src="assets/film/parda.webp" alt="Film: a message with a name, a phone number and a PAN flies straight to the AI companies. Then a violet curtain drops in between. Behind it every value turns into a tag, the AI sees only tags, and the answer comes back with the real name." width="100%"></a>
-  <br><sub>32 seconds. Click it for the version with sound.</sub>
+  <a href="assets/film/parda.mp4?raw=true"><img src="assets/film/parda.webp" alt="Film: a message with a name, a phone number and a PAN flies straight to the AI companies. Then a violet curtain drops in between. Behind it every value turns into a tag, the AI sees only tags, and the answer comes back with the real name." width="100%"></a>
+  <br><sub>32 seconds. Click it to get the version with sound (MP4, 7 MB).</sub>
 </p>
 
 <p align="center">
@@ -269,7 +269,7 @@ Everyone follows the [code of conduct](CODE_OF_CONDUCT.md).
 <a id="results"></a>
 <h2><img src="assets/readme/icons/results.svg" width="30" align="center" alt="">&nbsp; Test results</h2>
 
-<img src="assets/readme/results.svg" width="100%" alt="0 values leaked in 76 browser chats on 38 mock AI sites. 94% of values hidden in Nemotron-PII, data parda was not tuned on. 0.3 ms for a message without the model on a 4-core cloud machine. 831 tests pass, plus 72,000 generated texts in the stress run.">
+<img src="assets/readme/results.svg" width="100%" alt="0 values leaked in 76 browser chats on 38 mock AI sites. 94% of values hidden in Nemotron-PII, data parda was not tuned on. 0.3 ms for a message without the model on a 4-core cloud machine. 843 tests pass, plus 72,000 generated texts in the stress run.">
 
 **How much it catches.** Two public, labelled data sets that parda was not tuned on: 11,000 documents with 42,000 personal values.
 
@@ -281,7 +281,7 @@ Everyone follows the [code of conduct](CODE_OF_CONDUCT.md).
 
 | Test | Size | Result |
 |---|---|---|
-| Unit and integration tests, on Linux | 831 | All pass |
+| Unit and integration tests | 843 on Linux, 840 on macOS, 807 on Windows | All pass |
 | Stress: generated texts with numbers, IDs, keys and people on your list | about 72,000 texts | 0 leaks |
 | The same with names that are on no list | | 97.3% hidden |
 | Real tools through parda, against a mock AI: Claude Code, Codex, Gemini CLI, OpenCode, Qwen Code, Crush, `llm`, SDKs | 16 checks | 0 leaks |
