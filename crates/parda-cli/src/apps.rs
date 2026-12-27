@@ -264,6 +264,7 @@ pub fn wrapped(machine: &Machine) -> Vec<&'static str> {
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
     fn machine(dir: &Path) -> Machine {
         Machine {
             home: dir.join("home"),
