@@ -26,6 +26,7 @@ All notable changes to this project are documented here. The format follows [Kee
 - Dependencies with published advisories updated: rustls-webpki, webpki-roots (distrusted certificate authorities), serde_json, url, tokio and the bundled SQLite.
 
 ### Fixed
+- Windows: two programs writing the same settings at once no longer make one of them fail.
 - A realistic stand-in never contains the real name ("Ravi" could become "Ravindra"), nor the other way round.
 - "my aadhar number is …" is tagged as an Aadhaar, not as a phone number.
 - A tag never contains the number it stands for (the 153rd secret being the CVV 153).

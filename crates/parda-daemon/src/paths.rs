@@ -106,7 +106,7 @@ impl Paths {
 
 /// `config.toml`, or defaults when it does not exist.
 pub fn load_config(paths: &Paths) -> anyhow::Result<Config> {
-    match std::fs::read_to_string(paths.config_file()) {
+    match patiently(|| std::fs::read_to_string(paths.config_file())) {
         Ok(s) => Config::from_toml_str(&s)
             .with_context(|| format!("in {}", paths.config_file().display())),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Config::default()),
@@ -116,11 +116,29 @@ pub fn load_config(paths: &Paths) -> anyhow::Result<Config> {
 
 /// `rules.toml`, or an empty rule set when it does not exist.
 pub fn load_rules(paths: &Paths) -> anyhow::Result<RulesFile> {
-    match std::fs::read_to_string(paths.rules_file()) {
+    match patiently(|| std::fs::read_to_string(paths.rules_file())) {
         Ok(s) => RulesFile::from_toml_str(&s)
             .with_context(|| format!("in {}", paths.rules_file().display())),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(RulesFile::default()),
         Err(e) => Err(e).with_context(|| format!("reading {}", paths.rules_file().display())),
+    }
+}
+
+/// Windows refuses to touch a file for the moment in which another program
+/// replaces it; there, try again for up to two seconds.
+pub fn patiently<T>(mut f: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+    let start = std::time::Instant::now();
+    loop {
+        match f() {
+            Err(e)
+                if cfg!(windows)
+                    && e.kind() == io::ErrorKind::PermissionDenied
+                    && start.elapsed() < std::time::Duration::from_secs(2) =>
+            {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            done => return done,
+        }
     }
 }
 
@@ -146,7 +164,7 @@ pub fn write_private(path: &Path, contents: &str) -> io::Result<()> {
     let done = open
         .open(&tmp)
         .and_then(|mut f| io::Write::write_all(&mut f, contents.as_bytes()))
-        .and_then(|()| std::fs::rename(&tmp, path));
+        .and_then(|()| patiently(|| std::fs::rename(&tmp, path)));
     if done.is_err() {
         let _ = std::fs::remove_file(&tmp);
     }
@@ -167,7 +185,7 @@ mod tests {
                 s.spawn(move || {
                     for _ in 0..50 {
                         write_private(f, &i.to_string().repeat(5000)).unwrap();
-                        let t = std::fs::read_to_string(f).unwrap();
+                        let t = patiently(|| std::fs::read_to_string(f)).unwrap();
                         assert_eq!(t.len(), 5000);
                         assert!(t.bytes().all(|b| b == t.as_bytes()[0]), "a mixed file");
                     }

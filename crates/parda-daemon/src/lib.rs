@@ -18,5 +18,5 @@ pub const VERSION: &str = env!("PARDA_VERSION");
 /// The commit this program is built from.
 pub const COMMIT: Option<&str> = option_env!("PARDA_COMMIT");
 
-pub use paths::{Paths, load_config, load_rules, write_private};
+pub use paths::{Paths, load_config, load_rules, patiently, write_private};
 pub use run::{Daemon, RunOptions, load_model, run, run_foreground};
