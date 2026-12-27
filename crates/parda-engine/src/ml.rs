@@ -188,8 +188,19 @@ mod tests {
     #[test]
     fn queue_is_bounded_and_abandoned_jobs_are_skipped() {
         let (det, w) = worker();
+        let w = Arc::new(w);
+        // One job in hand, for as long as the gate is shut …
+        let (texts, keys) = job(1, "first");
+        let first = {
+            let w = w.clone();
+            std::thread::spawn(move || w.detect(texts, keys, PLENTY))
+        };
+        while det.calls.load(Ordering::SeqCst) == 0 {
+            std::thread::yield_now();
+        }
+        // … so the others pile up behind it.
         let mut busy = false;
-        for i in 0..QUEUE_JOBS + 8 {
+        for i in 0..=QUEUE_JOBS {
             let (texts, keys) = job(1, &i.to_string());
             if let Err(e) = w.detect(texts, keys, Duration::from_millis(1)) {
                 busy |= e.contains("busy");
@@ -208,8 +219,9 @@ mod tests {
                 Err(e) => panic!("{e}"),
             }
         }
-        // The one in hand when the gate opened, and the last.
-        assert!(det.calls.load(Ordering::SeqCst) <= 2);
+        assert!(first.join().unwrap().is_ok());
+        // The first and the last; nobody waits for the others any more.
+        assert_eq!(det.calls.load(Ordering::SeqCst), 2);
     }
 
     #[test]
