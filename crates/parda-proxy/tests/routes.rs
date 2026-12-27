@@ -234,7 +234,7 @@ async fn unknown_endpoint_with_text_is_refused() {
     let s = setup(echo()).await;
     let resp = post_openai(
         &s,
-        "/v1/threads/t1/messages",
+        "/v1/widgets/t1/messages",
         &json!({"role": "user", "content": "Ravi Kumar"}),
     )
     .await;
@@ -331,7 +331,7 @@ async fn passthrough_paths_opt_in_forwards_unknown_endpoints_with_a_warning() {
     let forwarded = s.mock.count();
 
     // Everything else is still refused.
-    for path in ["/api", "/v1/files/f1", "/v1/threads/t1/messages", "/apiary"] {
+    for path in ["/api", "/v1/files/f1", "/v1/widgets/t1/messages", "/apiary"] {
         let resp = post_openai(&s, path, &text).await;
         assert_eq!(resp.status(), 400, "{path}");
         let body: Value = resp.json().await.unwrap();

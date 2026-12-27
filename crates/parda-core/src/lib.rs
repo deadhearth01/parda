@@ -7,6 +7,7 @@ pub mod error;
 pub mod kind;
 pub mod merge;
 pub mod ml;
+pub mod providers;
 pub mod validators;
 
 pub use config::{

@@ -21,12 +21,12 @@ use serde_json::Value;
 
 use crate::error::error_response;
 use crate::route::{Provider, route};
-use crate::route::{SUPPORTED, normalize_path, passthrough_listed};
+use crate::route::{SUPPORTED, named_upstream, normalize_path, passthrough_listed};
 use crate::sse::{Restorers, StreamRewriter};
 use crate::walk::{Unscanned, Visit, leaves, preserve_numbers};
 use crate::{
-    DEFAULT_SCOPE, ProxyEvent, ProxyState, anthropic, guard, legacy, openai_chat, openai_responses,
-    sse,
+    DEFAULT_SCOPE, ProxyEvent, ProxyState, anthropic, gemini, guard, legacy, openai_chat,
+    openai_responses, sse, texts,
 };
 use parda_wire::body::{self, BodyError};
 
@@ -109,7 +109,10 @@ fn request_walker(p: Provider) -> Option<Walker> {
         Provider::OpenAiCompletions => Some(legacy::walk_completions_request),
         Provider::OpenAiEmbeddings => Some(legacy::walk_embeddings_request),
         Provider::OpenAiConversations => Some(openai_responses::walk_conversation_request),
-        Provider::PassAnthropic | Provider::PassOpenAi => None,
+        Provider::OpenAiFim => Some(legacy::walk_completions_request),
+        Provider::OpenAiText => Some(texts::walk_request),
+        Provider::Gemini => Some(gemini::walk_request),
+        Provider::PassAnthropic | Provider::PassOpenAi | Provider::PassGemini => None,
     }
 }
 
@@ -270,7 +273,11 @@ fn restore_body(
         match provider {
             Provider::Anthropic => anthropic::walk_response(&mut v, &mut f),
             Provider::AnthropicComplete => legacy::walk_complete_response(&mut v, &mut f),
-            Provider::OpenAiChat => openai_chat::walk_response(&mut v, &mut f),
+            Provider::OpenAiChat | Provider::OpenAiFim => {
+                openai_chat::walk_response(&mut v, &mut f);
+            }
+            Provider::OpenAiText => texts::walk_response(&mut v, &mut f),
+            Provider::Gemini => gemini::walk_response(&mut v, &mut f),
             Provider::OpenAiResponses => openai_responses::walk_response(&mut v, &mut f),
             Provider::OpenAiCompletions => legacy::walk_completions_response(&mut v, &mut f),
             _ => {}
@@ -420,6 +427,10 @@ async fn handle(State(state): State<Arc<ProxyState>>, req: Request) -> Response 
     // Route (and forward) the path the way the upstream will read it, so
     // `/v1//messages` or `/v1/%6Dessages` cannot slip past the walkers.
     let path = normalize_path(parts.uri.path());
+    let (named, path) = match named_upstream(&cfg.upstreams, &path) {
+        Some((base, rest)) => (Some(base), rest),
+        None => (None, path),
+    };
     let provider = route(&parts.method, &path, &parts.headers);
     let mut event = ProxyEvent {
         provider: provider.name(),
@@ -562,8 +573,12 @@ async fn handle(State(state): State<Arc<ProxyState>>, req: Request) -> Response 
     let scope_usable = had_body || state.scope_known(&scope);
 
     // Forward.
-    let base = if provider.is_anthropic() {
+    let base = if let Some(named) = &named {
+        named
+    } else if provider.is_anthropic() {
         &cfg.anthropic_upstream
+    } else if provider.is_gemini() {
+        &cfg.gemini_upstream
     } else {
         &cfg.openai_upstream
     };
@@ -611,7 +626,11 @@ async fn handle(State(state): State<Arc<ProxyState>>, req: Request) -> Response 
         let rw: Box<dyn StreamRewriter> = match provider {
             Provider::Anthropic => Box::new(anthropic::AnthropicStream::new(restorers)),
             Provider::AnthropicComplete => Box::new(legacy::CompleteStream::new(restorers)),
-            Provider::OpenAiChat => Box::new(openai_chat::ChatStream::new(restorers)),
+            Provider::OpenAiChat | Provider::OpenAiFim => {
+                Box::new(openai_chat::ChatStream::new(restorers))
+            }
+            Provider::Gemini => Box::new(gemini::GeminiStream::new(restorers)),
+            Provider::OpenAiText => Box::new(texts::TextStream::new(restorers)),
             Provider::OpenAiCompletions => Box::new(legacy::CompletionsStream::new(restorers)),
             _ => Box::new(openai_responses::ResponsesStream::new(restorers)),
         };

@@ -8,11 +8,13 @@
 //! ```
 //!
 //! Point clients at it with `ANTHROPIC_BASE_URL=http://127.0.0.1:8787` or
-//! `OPENAI_BASE_URL=http://127.0.0.1:8787/v1`. Credentials pass through
+//! `OPENAI_BASE_URL=http://127.0.0.1:8787/v1`, or at any other service by
+//! name: `http://127.0.0.1:8787/openrouter/v1`. Credentials pass through
 //! untouched and are never stored.
 
 mod anthropic;
 mod error;
+mod gemini;
 mod guard;
 mod legacy;
 mod openai_chat;
@@ -20,6 +22,7 @@ mod openai_responses;
 mod route;
 mod server;
 mod sse;
+mod texts;
 mod walk;
 
 use std::collections::{BTreeMap, HashSet};

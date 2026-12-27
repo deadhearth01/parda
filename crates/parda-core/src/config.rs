@@ -82,6 +82,11 @@ pub struct ProxyConfig {
     pub listen: String,
     pub anthropic_upstream: String,
     pub openai_upstream: String,
+    pub gemini_upstream: String,
+    /// More named upstreams, or other addresses for the built-in ones
+    /// ([`crate::providers::PROVIDERS`]): `http://…:8787/<name>/v1/…` goes
+    /// to `<url>/v1/…`.
+    pub upstreams: BTreeMap<String, String>,
     pub unscanned_media: UnscannedMedia,
     pub allowed_origins: Vec<String>,
     pub allow_non_loopback: bool,
@@ -101,6 +106,8 @@ impl Default for ProxyConfig {
             listen: "127.0.0.1:8787".into(),
             anthropic_upstream: "https://api.anthropic.com".into(),
             openai_upstream: "https://api.openai.com".into(),
+            gemini_upstream: "https://generativelanguage.googleapis.com".into(),
+            upstreams: BTreeMap::new(),
             unscanned_media: UnscannedMedia::Allow,
             allowed_origins: Vec::new(),
             allow_non_loopback: false,
