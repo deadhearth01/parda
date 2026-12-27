@@ -21,7 +21,9 @@ use serde_json::Value;
 
 use crate::error::error_response;
 use crate::route::{Provider, route};
-use crate::route::{SUPPORTED, named_upstream, normalize_path, passthrough_listed};
+use crate::route::{
+    SUPPORTED, delegated_upstream, named_upstream, normalize_path, passthrough_listed,
+};
 use crate::sse::{Restorers, StreamRewriter};
 use crate::walk::{Unscanned, Visit, leaves, preserve_numbers};
 use crate::{
@@ -161,6 +163,7 @@ fn forward_request_header(name: &HeaderName) -> bool {
             | "content-length"
             | "accept-encoding"
             | SCOPE_HEADER
+            | crate::DELEGATE_HEADER
     )
 }
 
@@ -427,7 +430,16 @@ async fn handle(State(state): State<Arc<ProxyState>>, req: Request) -> Response 
     // Route (and forward) the path the way the upstream will read it, so
     // `/v1//messages` or `/v1/%6Dessages` cannot slip past the walkers.
     let path = normalize_path(parts.uri.path());
-    let (named, path) = match named_upstream(&cfg.upstreams, &path) {
+    let delegated = parts
+        .headers
+        .get(crate::DELEGATE_HEADER)
+        .is_some_and(|t| t.as_bytes() == state.delegate_token().as_bytes());
+    let named = if delegated {
+        delegated_upstream(&path)
+    } else {
+        named_upstream(&cfg.upstreams, &path)
+    };
+    let (named, path) = match named {
         Some((base, rest)) => (Some(base), rest),
         None => (None, path),
     };
@@ -447,7 +459,7 @@ async fn handle(State(state): State<Arc<ProxyState>>, req: Request) -> Response 
         error: None,
     };
 
-    if let Err(msg) = guard::check(&parts.headers, &parts.uri, peer, &cfg) {
+    if let Err(msg) = guard::check(&parts.headers, &parts.uri, peer, &cfg, delegated) {
         let resp = error_response(provider, StatusCode::FORBIDDEN, "parda_forbidden", msg);
         return finish(&state, event, resp, Some("parda_forbidden".into()));
     }

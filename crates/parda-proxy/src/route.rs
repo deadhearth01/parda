@@ -197,8 +197,12 @@ fn compatible(segs: &[&str]) -> Option<Provider> {
         ["v1beta" | "v1alpha" | "v1", "models" | "tunedModels", call] => {
             let (_, method) = call.split_once(':')?;
             match method {
-                "generateContent" | "streamGenerateContent" | "countTokens" | "embedContent"
-                | "batchEmbedContents" | "generateAnswer" => Provider::Gemini,
+                "generateContent"
+                | "streamGenerateContent"
+                | "countTokens"
+                | "embedContent"
+                | "batchEmbedContents"
+                | "generateAnswer" => Provider::Gemini,
                 _ => return None,
             }
         }
@@ -211,9 +215,9 @@ fn compatible(segs: &[&str]) -> Option<Provider> {
         ["embeddings"] | [.., "openai" | "v1" | "deployments", _, "embeddings"] => {
             Provider::OpenAiEmbeddings
         }
-        ["responses"] | [.., "openai", "responses"] | [.., "openai", "v1", "responses"] => {
-            Provider::OpenAiResponses
-        }
+        ["responses"]
+        | [.., "codex" | "openai", "responses"]
+        | [.., "openai", "v1", "responses"] => Provider::OpenAiResponses,
         ["messages"] | [.., "anthropic", "v1", "messages"] => Provider::Anthropic,
         ["v1", "moderations" | "assistants" | "threads"]
         | ["v1", "images", "generations"]
@@ -252,6 +256,23 @@ pub(crate) fn named_upstream(
         .map(|(_, url)| url.clone())
         .or_else(|| parda_core::providers::provider(name).map(|p| p.upstream.to_string()))?;
     Some((base, tail))
+}
+
+/// `/@api.example.com/v1/messages` → (`https://api.example.com`,
+/// `/v1/messages`), for requests of the interception listener only.
+pub(crate) fn delegated_upstream(path: &str) -> Option<(String, String)> {
+    let rest = path.strip_prefix("/@")?;
+    let (host, tail) = rest.split_once('/').unwrap_or((rest, ""));
+    let name = host.split_once(':').map_or(host, |(h, _)| h);
+    let port_ok = host
+        .split_once(':')
+        .is_none_or(|(_, p)| p.parse::<u16>().is_ok());
+    let ok = port_ok
+        && name.contains('.')
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'.');
+    ok.then(|| (format!("https://{host}"), format!("/{tail}")))
 }
 
 /// Route a request by method and normalised path (see [`normalize_path`]).
@@ -383,16 +404,28 @@ mod tests {
         let post = |p: &str| route(&Method::POST, &normalize_path(p), &h);
         for (path, want) in [
             ("/chat/completions", Provider::OpenAiChat),
-            ("/openai/deployments/gpt-4o/chat/completions", Provider::OpenAiChat),
+            (
+                "/openai/deployments/gpt-4o/chat/completions",
+                Provider::OpenAiChat,
+            ),
             ("/v1beta/openai/chat/completions", Provider::OpenAiChat),
             ("/v1/fim/completions", Provider::OpenAiFim),
-            ("/openai/deployments/ada/embeddings", Provider::OpenAiEmbeddings),
+            (
+                "/openai/deployments/ada/embeddings",
+                Provider::OpenAiEmbeddings,
+            ),
             ("/openai/v1/responses", Provider::OpenAiResponses),
             ("/v1/images/generations", Provider::OpenAiText),
             ("/v1/threads/t1/messages", Provider::OpenAiText),
             ("/v1/moderations", Provider::OpenAiText),
-            ("/v1beta/models/gemini-2.5-pro:generateContent", Provider::Gemini),
-            ("/v1beta/models/gemini-2.5-pro:streamGenerateContent", Provider::Gemini),
+            (
+                "/v1beta/models/gemini-2.5-pro:generateContent",
+                Provider::Gemini,
+            ),
+            (
+                "/v1beta/models/gemini-2.5-pro:streamGenerateContent",
+                Provider::Gemini,
+            ),
             ("/v1/models/gemini-2.5-flash:countTokens", Provider::Gemini),
             ("/v1beta/cachedContents", Provider::Gemini),
             ("/v1beta/models/x:unknownCall", Provider::PassGemini),
@@ -410,6 +443,28 @@ mod tests {
     }
 
     #[test]
+    fn delegated_hosts_are_plain_names() {
+        assert_eq!(
+            delegated_upstream("/@api.x.ai/v1/messages"),
+            Some(("https://api.x.ai".into(), "/v1/messages".into()))
+        );
+        assert_eq!(
+            delegated_upstream("/@a.test:8443/x").unwrap().0,
+            "https://a.test:8443"
+        );
+        for bad in [
+            "/v1/x",
+            "/@localhost/x",
+            "/@a.b@c.d/x",
+            "/@a.b:x/y",
+            "/@/x",
+            "/@a.b%2f/x",
+        ] {
+            assert_eq!(delegated_upstream(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
     fn named_upstreams_are_split_off_the_path() {
         let mut extra = std::collections::BTreeMap::new();
         extra.insert("work".to_string(), "https://llm.corp.example".to_string());
@@ -417,7 +472,10 @@ mod tests {
         let named = |p: &str| named_upstream(&extra, p);
         assert_eq!(
             named("/openrouter/v1/chat/completions"),
-            Some(("https://openrouter.ai/api".into(), "/v1/chat/completions".into()))
+            Some((
+                "https://openrouter.ai/api".into(),
+                "/v1/chat/completions".into()
+            ))
         );
         assert_eq!(
             named("/work/v1/messages"),
@@ -425,7 +483,13 @@ mod tests {
         );
         assert_eq!(named("/groq/v1/models").unwrap().0, "http://127.0.0.1:9");
         assert_eq!(named("/gemini").unwrap().1, "/");
-        for p in ["/v1/messages", "/", "", "/unknown/v1/messages", "/v1beta/models"] {
+        for p in [
+            "/v1/messages",
+            "/",
+            "",
+            "/unknown/v1/messages",
+            "/v1beta/models",
+        ] {
             assert_eq!(named(p), None, "{p}");
         }
     }

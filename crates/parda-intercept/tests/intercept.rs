@@ -344,6 +344,7 @@ fn state_for(
         upstream: test_upstream(upstream_client_builder(), upstream_ca_pem),
         upstream_http1: test_upstream(upstream_client_builder().http1_only(), upstream_ca_pem),
         timeouts,
+        agent: None,
     };
     (state, rx)
 }
@@ -739,8 +740,10 @@ async fn sni_must_match_the_connect_target() {
     assert!(none.is_err());
 }
 
+/// An upgrade to a protocol other than WebSocket is tunnelled raw and
+/// counted as unscanned (WebSockets are filtered: `tests/websocket.rs`).
 #[tokio::test]
-async fn websocket_upgrade_is_relayed_and_tunnelled_unscanned() {
+async fn other_upgrades_are_relayed_and_tunnelled_unscanned() {
     let up = start_upstream(test_pki(&["chat.test"])).await;
     let mut h = start_parda(&up.ca_pem).await;
     let c = client(h.proxy, &h.state.ca.cert_pem());
@@ -748,16 +751,12 @@ async fn websocket_upgrade_is_relayed_and_tunnelled_unscanned() {
         .get(format!("https://chat.test:{}/ws", up.port))
         .version(http::Version::HTTP_11)
         .header("connection", "upgrade")
-        .header("upgrade", "websocket")
-        .header("sec-websocket-version", "13")
-        .header("sec-websocket-key", "dGhlIHNhbXBsZSBub25jZQ==")
+        .header("upgrade", "other-protocol")
         .send()
         .await
         .unwrap();
     assert_eq!(res.status(), 101);
-    assert_eq!(res.headers()["sec-websocket-accept"], "test-accept");
     let mut io = res.upgrade().await.unwrap();
-    // Raw bytes both ways, untouched (no transform on upgraded streams).
     io.write_all(b"ping secret").await.unwrap();
     let mut buf = [0u8; 11];
     tokio::time::timeout(T, io.read_exact(&mut buf))

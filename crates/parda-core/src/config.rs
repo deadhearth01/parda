@@ -261,8 +261,84 @@ fn intercept_scope<'de, D: serde::Deserializer<'de>>(
     Ok(value)
 }
 
-/// The AI sites intercepted by default.
-pub const DEFAULT_INTERCEPT_HOSTS: [&str; 11] = [
+/// The AI sites, apps and APIs intercepted by default.
+///
+/// Not here on purpose: services that sign the request body (AWS Bedrock)
+/// or send it in a binary protocol parda cannot read (Cursor's own models);
+/// changing or decrypting those would only break them.
+pub const DEFAULT_INTERCEPT_HOSTS: &[&str] = &[
+    // Chat sites and their desktop apps
+    "chatgpt.com",
+    "chat.openai.com",
+    "claude.ai",
+    "gemini.google.com",
+    "aistudio.google.com",
+    "alkalimakersuite-pa.clients6.google.com",
+    "notebooklm.google.com",
+    "copilot.microsoft.com",
+    "copilot.cloud.microsoft",
+    "perplexity.ai",
+    "chat.deepseek.com",
+    "chat.mistral.ai",
+    "grok.com",
+    "meta.ai",
+    "poe.com",
+    "character.ai",
+    "pi.ai",
+    "you.com",
+    "chat.qwen.ai",
+    "kimi.com",
+    "chat.z.ai",
+    "duck.ai",
+    "lmarena.ai",
+    "t3.chat",
+    "chat.groq.com",
+    "manus.im",
+    "genspark.ai",
+    "phind.com",
+    "venice.ai",
+    "v0.app",
+    "v0.dev",
+    "bolt.new",
+    "lovable.dev",
+    "jasper.ai",
+    "writesonic.com",
+    "copy.ai",
+    "quillbot.com",
+    "chat.sarvam.ai",
+    // APIs: IDE extensions, desktop apps, and tools behind `parda run`
+    "api.openai.com",
+    "openai.azure.com",
+    "api.anthropic.com",
+    "generativelanguage.googleapis.com",
+    "cloudcode-pa.googleapis.com",
+    "githubcopilot.com",
+    "models.github.ai",
+    "models.inference.ai.azure.com",
+    "openrouter.ai",
+    "api.groq.com",
+    "api.mistral.ai",
+    "codestral.mistral.ai",
+    "api.deepseek.com",
+    "api.x.ai",
+    "api.together.xyz",
+    "api.fireworks.ai",
+    "api.cohere.com",
+    "api.cohere.ai",
+    "api.cerebras.ai",
+    "api.sambanova.ai",
+    "api.moonshot.ai",
+    "api.z.ai",
+    "api.sarvam.ai",
+    "integrate.api.nvidia.com",
+    "router.huggingface.co",
+    "dashscope-intl.aliyuncs.com",
+    "ai-gateway.vercel.sh",
+];
+
+/// The list earlier versions wrote into `config.toml`. A file that still
+/// holds exactly this never chose it, so it follows the current default.
+const OLD_INTERCEPT_HOSTS: [&str; 11] = [
     "chatgpt.com",
     "chat.openai.com",
     "claude.ai",
@@ -309,7 +385,10 @@ impl Default for InterceptConfig {
         InterceptConfig {
             enabled: false,
             listen: "127.0.0.1:8788".into(),
-            hosts: DEFAULT_INTERCEPT_HOSTS.map(String::from).to_vec(),
+            hosts: DEFAULT_INTERCEPT_HOSTS
+                .iter()
+                .map(|h| h.to_string())
+                .collect(),
             scope: INTERCEPT_SCOPE_PER_HOST.into(),
             unscanned: UnscannedMedia::Allow,
             skip_keys: Vec::new(),
@@ -326,7 +405,22 @@ pub struct PrivacyConfig {
 
 impl Config {
     pub fn from_toml_str(s: &str) -> Result<Config> {
-        toml::from_str(s).map_err(|e| Error::Config(e.to_string()))
+        let mut c: Config = toml::from_str(s).map_err(|e| Error::Config(e.to_string()))?;
+        c.follow_defaults();
+        Ok(c)
+    }
+
+    /// `parda setup` writes every setting, so a file from an earlier version
+    /// holds that version's default lists. Those move on with parda; a list
+    /// the user changed stays as it is.
+    fn follow_defaults(&mut self) {
+        let d = Config::default();
+        if self.intercept.hosts == OLD_INTERCEPT_HOSTS {
+            self.intercept.hosts = d.intercept.hosts;
+        }
+        if self.detect.packs == ["global", "india", "us_uk", "secrets"] {
+            self.detect.packs = d.detect.packs;
+        }
     }
 
     pub fn to_toml_string(&self) -> Result<String> {
@@ -509,22 +603,15 @@ mod tests {
         let c = Config::from_toml_str("").unwrap();
         assert!(!c.intercept.enabled);
         assert_eq!(c.intercept.listen, "127.0.0.1:8788");
-        assert_eq!(
-            c.intercept.hosts,
-            [
-                "chatgpt.com",
-                "chat.openai.com",
-                "claude.ai",
-                "gemini.google.com",
-                "copilot.microsoft.com",
-                "perplexity.ai",
-                "chat.deepseek.com",
-                "chat.mistral.ai",
-                "grok.com",
-                "meta.ai",
-                "poe.com",
-            ]
-        );
+        assert_eq!(c.intercept.hosts, DEFAULT_INTERCEPT_HOSTS);
+        for h in [
+            "chatgpt.com",
+            "claude.ai",
+            "copilot.microsoft.com",
+            "githubcopilot.com",
+        ] {
+            assert!(c.intercept.hosts.iter().any(|x| x == h), "{h}");
+        }
         assert_eq!(c.intercept.scope, "per-host");
         assert_eq!(c.intercept.unscanned, UnscannedMedia::Allow);
         assert!(c.intercept.skip_keys.is_empty());
@@ -592,6 +679,24 @@ mod tests {
         let c = load("fixed:web").unwrap();
         let back = Config::from_toml_str(&c.to_toml_string().unwrap()).unwrap();
         assert_eq!(back.intercept.scope, "fixed:web");
+    }
+
+    #[test]
+    fn default_lists_of_an_earlier_version_move_on_but_own_lists_stay() {
+        let old: Vec<String> = OLD_INTERCEPT_HOSTS.map(|h| format!("{h:?}")).to_vec();
+        let c = Config::from_toml_str(&format!(
+            "[intercept]\nhosts = [{}]\n[detect]\npacks = [\"global\", \"india\", \"us_uk\", \"secrets\"]",
+            old.join(", ")
+        ))
+        .unwrap();
+        assert_eq!(c.intercept.hosts, DEFAULT_INTERCEPT_HOSTS);
+        assert!(c.detect.packs.contains(&"world".to_string()));
+        let c = Config::from_toml_str(
+            "[intercept]\nhosts = [\"claude.ai\"]\n[detect]\npacks = [\"global\", \"secrets\"]",
+        )
+        .unwrap();
+        assert_eq!(c.intercept.hosts, ["claude.ai"]);
+        assert_eq!(c.detect.packs, ["global", "secrets"]);
     }
 
     #[test]

@@ -31,7 +31,9 @@ use tokio::sync::broadcast;
 pub const T: Duration = Duration::from_secs(10);
 
 /// The names the fake site answers for.
-pub const SITES: [&str; 6] = [
+pub const SITES: [&str; 8] = [
+    "copilot.microsoft.com",
+    "api.openai.com",
     "chatgpt.com",
     "claude.ai",
     "gemini.google.com",
@@ -94,11 +96,127 @@ impl Upstream {
 
 type Body = BoxBody<Bytes, Infallible>;
 
+/// What the fake site answers to one WebSocket message.
+pub type WsResponder = Arc<dyn Fn(&str) -> Vec<String> + Send + Sync>;
+
+/// One unfragmented frame, masked when a client sends it.
+pub fn ws_frame(op: u8, data: &[u8], mask: bool) -> Vec<u8> {
+    let mut f = vec![0x80 | op];
+    let m = if mask { 0x80 } else { 0 };
+    match data.len() {
+        n if n < 126 => f.push(m | n as u8),
+        n if n < 65536 => {
+            f.push(m | 126);
+            f.extend((n as u16).to_be_bytes());
+        }
+        n => {
+            f.push(m | 127);
+            f.extend((n as u64).to_be_bytes());
+        }
+    }
+    if mask {
+        let key = [7u8, 1, 200, 33];
+        f.extend(key);
+        f.extend(data.iter().enumerate().map(|(i, b)| b ^ key[i % 4]));
+    } else {
+        f.extend(data);
+    }
+    f
+}
+
+/// Read one frame: opcode and unmasked payload. `None` at the end.
+pub async fn ws_read(io: &mut (impl tokio::io::AsyncRead + Unpin)) -> Option<(u8, Vec<u8>)> {
+    use tokio::io::AsyncReadExt;
+    let mut h = [0u8; 2];
+    io.read_exact(&mut h).await.ok()?;
+    let len = match h[1] & 0x7f {
+        126 => {
+            let mut b = [0u8; 2];
+            io.read_exact(&mut b).await.ok()?;
+            usize::from(u16::from_be_bytes(b))
+        }
+        127 => {
+            let mut b = [0u8; 8];
+            io.read_exact(&mut b).await.ok()?;
+            u64::from_be_bytes(b) as usize
+        }
+        n => usize::from(n),
+    };
+    let mut key = [0u8; 4];
+    if h[1] & 0x80 != 0 {
+        io.read_exact(&mut key).await.ok()?;
+    }
+    let mut data = vec![0u8; len];
+    io.read_exact(&mut data).await.ok()?;
+    for (i, b) in data.iter_mut().enumerate() {
+        *b ^= key[i % 4];
+    }
+    Some((h[0] & 0x0f, data))
+}
+
+/// The WebSocket side of the fake site: records messages, answers them.
+async fn ws_site(
+    mut req: Request<Incoming>,
+    seen: Arc<Mutex<Vec<Seen>>>,
+    answer: WsResponder,
+) -> Response<Body> {
+    use tokio::io::AsyncWriteExt;
+    let path = req.uri().path().to_string();
+    let query = req.uri().query().map(str::to_string);
+    assert!(
+        !req.headers().contains_key("sec-websocket-extensions"),
+        "an extension would make messages unreadable"
+    );
+    let on_upgrade = hyper::upgrade::on(&mut req);
+    tokio::spawn(async move {
+        let mut io = TokioIo::new(on_upgrade.await.unwrap());
+        while let Some((op, data)) = ws_read(&mut io).await {
+            seen.lock().unwrap().push(Seen {
+                method: format!("WS{op}"),
+                path: path.clone(),
+                query: query.clone(),
+                content_type: None,
+                content_encoding: None,
+                referer: None,
+                body: data.clone(),
+            });
+            match op {
+                1 => {
+                    for a in answer(std::str::from_utf8(&data).unwrap()) {
+                        io.write_all(&ws_frame(1, a.as_bytes(), false))
+                            .await
+                            .unwrap();
+                    }
+                }
+                9 => io.write_all(&ws_frame(10, &data, false)).await.unwrap(),
+                8 => {
+                    let _ = io.write_all(&ws_frame(8, &data, false)).await;
+                    return;
+                }
+                _ => {}
+            }
+        }
+    });
+    Response::builder()
+        .status(101)
+        .header("connection", "upgrade")
+        .header("upgrade", "websocket")
+        .header("sec-websocket-accept", "test-accept")
+        .body(BodyExt::boxed(http_body_util::Empty::new()))
+        .unwrap()
+}
+
 async fn handle(
     req: Request<Incoming>,
     seen: Arc<Mutex<Vec<Seen>>>,
     responder: Responder,
+    ws: Option<WsResponder>,
 ) -> Result<Response<Body>, Infallible> {
+    if let Some(ws) = ws
+        && req.headers().contains_key("sec-websocket-key")
+    {
+        return Ok(ws_site(req, seen, ws).await);
+    }
     let header = |n: &str| {
         req.headers()
             .get(n)
@@ -131,6 +249,11 @@ async fn handle(
 }
 
 pub async fn start_upstream(responder: Responder) -> Upstream {
+    start_site(responder, None).await
+}
+
+/// The fake site, which also answers WebSocket messages when `ws` is given.
+pub async fn start_site(responder: Responder, ws: Option<WsResponder>) -> Upstream {
     let ca_key = KeyPair::generate().unwrap();
     let mut p = CertificateParams::default();
     p.distinguished_name
@@ -164,12 +287,15 @@ pub async fn start_upstream(responder: Responder) -> Upstream {
     tokio::spawn(async move {
         while let Ok((tcp, _)) = listener.accept().await {
             let (acceptor, s, r) = (acceptor.clone(), s.clone(), responder.clone());
+            let ws = ws.clone();
             tokio::spawn(async move {
                 let Ok(tls) = acceptor.accept(tcp).await else {
                     return;
                 };
                 let h2 = tls.get_ref().1.alpn_protocol() == Some(b"h2");
-                let svc = hyper::service::service_fn(move |req| handle(req, s.clone(), r.clone()));
+                let svc = hyper::service::service_fn(move |req| {
+                    handle(req, s.clone(), r.clone(), ws.clone())
+                });
                 if h2 {
                     let _ = hyper::server::conn::http2::Builder::new(
                         hyper_util::rt::TokioExecutor::new(),
@@ -179,6 +305,7 @@ pub async fn start_upstream(responder: Responder) -> Upstream {
                 } else {
                     let _ = hyper::server::conn::http1::Builder::new()
                         .serve_connection(TokioIo::new(tls), svc)
+                        .with_upgrades()
                         .await;
                 }
             });
@@ -243,6 +370,15 @@ pub async fn start_parda(
     tweak: impl FnOnce(&mut Config),
     ml: Option<Arc<dyn MlDetector>>,
 ) -> Parda {
+    start_parda_with(up, tweak, ml, None).await
+}
+
+pub async fn start_parda_with(
+    up: &Upstream,
+    tweak: impl FnOnce(&mut Config),
+    ml: Option<Arc<dyn MlDetector>>,
+    agent: Option<parda_intercept::AgentRoute>,
+) -> Parda {
     let dir = tempfile::tempdir().unwrap();
     let mut config = Config::default();
     config.detect.model = "none".into();
@@ -282,6 +418,7 @@ pub async fn start_parda(
         upstream: trusting(upstream_client_builder()),
         upstream_http1: trusting(upstream_client_builder().http1_only()),
         timeouts: Timeouts::default(),
+        agent,
     });
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let proxy = listener.local_addr().unwrap();

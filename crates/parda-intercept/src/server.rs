@@ -24,12 +24,13 @@ use rustls::crypto::CryptoProvider;
 use rustls::server::{ClientHello, ResolvesServerCert};
 use rustls::sign::CertifiedKey;
 use serde::Serialize;
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{broadcast, watch};
 use tokio_rustls::TlsAcceptor;
 
 use crate::transform::RequestOutcome;
-use crate::{BodyTransform, Ca, HostList, StreamTransform, pac};
+use crate::{BodyTransform, Ca, HostList, StreamTransform, pac, ws};
 
 /// Request bodies to listed hosts are read whole, up to this size (else 413).
 pub const MAX_REQUEST_BODY: usize = 64 * 1024 * 1024;
@@ -72,6 +73,22 @@ pub struct InterceptState {
     /// HTTP/1.1-only client for upgrade (WebSocket) requests.
     pub upstream_http1: reqwest::Client,
     pub timeouts: Timeouts,
+    /// Where AI API calls are handed for format-aware filtering.
+    pub agent: Option<AgentRoute>,
+}
+
+/// parda's agent proxy. It knows the AI APIs field by field, so a call an
+/// IDE extension or a tool behind `HTTPS_PROXY` makes to one is filtered
+/// (and its tool calls restored) exactly like that of a tool that was
+/// pointed at the proxy.
+pub struct AgentRoute {
+    /// The proxy URL for `method https://host:port/path?query`, or `None`
+    /// to filter the request here.
+    #[allow(clippy::type_complexity)]
+    pub url: Box<dyn Fn(&Method, &str, u16, &str) -> Option<String> + Send + Sync>,
+    /// Header that proves the request comes from here.
+    pub proof: (http::HeaderName, HeaderValue),
+    pub client: reqwest::Client,
 }
 
 impl InterceptState {
@@ -91,6 +108,7 @@ impl InterceptState {
             upstream: upstream_client_builder().build()?,
             upstream_http1: upstream_client_builder().http1_only().build()?,
             timeouts: Timeouts::default(),
+            agent: None,
         })
     }
 
@@ -504,6 +522,7 @@ async fn intercept_tls(
 }
 
 /// The CONNECT target of a decrypted connection.
+#[derive(Clone)]
 struct Target {
     host: String,
     port: u16,
@@ -590,6 +609,12 @@ async fn forward(
     }
 
     let (parts, body) = req.into_parts();
+    if let Some(agent) = &state.agent
+        && crate::sites::is_api(&target.host, &path)
+        && let Some(url) = (agent.url)(&parts.method, &target.host, target.port, &path_and_query)
+    {
+        return Ok(hand_to_agent(agent, url, parts, body).await);
+    }
     let body = match read_body(
         &parts.headers,
         body,
@@ -722,6 +747,51 @@ async fn forward(
     Ok(out)
 }
 
+/// Let parda's agent proxy answer; it filters, forwards, restores and
+/// reports the request itself.
+async fn hand_to_agent(
+    agent: &AgentRoute,
+    url: String,
+    parts: http::request::Parts,
+    body: Incoming,
+) -> Response<Body> {
+    let mut headers = end_to_end(&parts.headers);
+    strip_referer(&mut headers);
+    headers.remove(HOST);
+    headers.remove(CONTENT_LENGTH);
+    headers.insert(agent.proof.0.clone(), agent.proof.1.clone());
+    let stream = body
+        .into_data_stream()
+        .map(|r| r.map_err(|e| BoxError::from(e.to_string())));
+    let sent = agent
+        .client
+        .request(parts.method, url)
+        .headers(headers)
+        .body(reqwest::Body::wrap_stream(stream))
+        .send()
+        .await;
+    let res = match sent {
+        Ok(r) => r,
+        Err(e) => {
+            let e = e.without_url();
+            return text(
+                StatusCode::BAD_GATEWAY,
+                &format!("parda intercept: parda's agent proxy did not answer: {e}\n"),
+            );
+        }
+    };
+    let status = res.status();
+    let mut out_headers = end_to_end(res.headers());
+    out_headers.remove(CONTENT_LENGTH);
+    let mut out = Response::new(passthrough(
+        res.bytes_stream()
+            .map(|r| r.map_err(|e| BoxError::from(e.without_url()))),
+    ));
+    *out.status_mut() = status;
+    *out.headers_mut() = out_headers;
+    out
+}
+
 /// Run [`BodyTransform::rewrite_request`] on the blocking pool: redaction
 /// may run the ML model, read the vault or wait on the engine's locks.
 async fn rewrite_request(
@@ -837,17 +907,21 @@ fn passthrough(upstream: impl Stream<Item = Result<Bytes, BoxError>> + Send + 's
 }
 
 /// A WebSocket (or other) upgrade on a listed host: relay the handshake,
-/// then tunnel the raw bytes both ways. The stream is not inspected.
+/// then filter the messages of a WebSocket both ways. Any other protocol is
+/// tunnelled raw and counted as unscanned.
 async fn upgrade(
     mut req: Request<Incoming>,
-    state: &InterceptState,
+    state: &Arc<InterceptState>,
     target: &Target,
     path: String,
     url: String,
 ) -> Response<Body> {
+    let websocket = is_websocket(req.headers());
     let client_side = hyper::upgrade::on(&mut req);
     let mut headers = end_to_end(req.headers());
     strip_referer(&mut headers);
+    // Compressed messages could not be read.
+    headers.remove(http::header::SEC_WEBSOCKET_EXTENSIONS);
     headers.remove(HOST);
     headers.remove(CONTENT_LENGTH);
     headers.insert(CONNECTION, HeaderValue::from_static("upgrade"));
@@ -897,10 +971,37 @@ async fn upgrade(
         *out.headers_mut() = out_headers;
         return out;
     }
-    emit(state, target, &path, 101, Default::default(), 0, None, 1);
+    let extended = res
+        .headers()
+        .contains_key(http::header::SEC_WEBSOCKET_EXTENSIONS);
+    if websocket && extended {
+        // The server insists on an extension nobody asked for: its frames
+        // cannot be read, so the connection is not made.
+        emit(state, target, &path, 502, Default::default(), 0, None, 0);
+        return text(
+            StatusCode::BAD_GATEWAY,
+            "parda intercept: the site uses a WebSocket extension parda cannot read\n",
+        );
+    }
+    let unread = u32::from(!websocket);
+    emit(
+        state,
+        target,
+        &path,
+        101,
+        Default::default(),
+        0,
+        None,
+        unread,
+    );
     let mut out_headers = res.headers().clone();
     out_headers.remove(CONTENT_LENGTH);
     out_headers.remove(http::header::TRANSFER_ENCODING);
+    let relay = Relay {
+        state: state.clone(),
+        target: target.clone(),
+        path,
+    };
     tokio::spawn(async move {
         let (server_io, client_io) = match (res.upgrade().await, client_side.await) {
             (Ok(s), Ok(c)) => (s, c),
@@ -911,15 +1012,229 @@ async fn upgrade(
         };
         let mut client_io = TokioIo::new(client_io);
         let mut server_io = server_io;
-        let _ = tokio::io::copy_bidirectional(&mut client_io, &mut server_io).await;
+        if websocket {
+            relay_messages(client_io, server_io, relay).await;
+        } else {
+            let _ = tokio::io::copy_bidirectional(&mut client_io, &mut server_io).await;
+        }
     });
     let mut out = empty(StatusCode::SWITCHING_PROTOCOLS);
     *out.headers_mut() = out_headers;
     out
 }
 
-/// Does the request ask to switch protocols (a WebSocket)? Its frames are
-/// tunnelled raw, never read.
+/// Where a filtered WebSocket belongs, for its transforms and events.
+struct Relay {
+    state: Arc<InterceptState>,
+    target: Target,
+    path: String,
+}
+
+impl Relay {
+    fn emit(
+        &self,
+        status: u16,
+        counts: BTreeMap<String, u32>,
+        ms: u64,
+        refused: Option<String>,
+        n: u32,
+    ) {
+        emit(
+            &self.state,
+            &self.target,
+            &self.path,
+            status,
+            counts,
+            ms,
+            refused,
+            n,
+        );
+    }
+
+    /// Filter one message of the client: the frame to send on, or the close
+    /// frames for the client and the server.
+    async fn outgoing(&self, m: ws::Message) -> Result<Bytes, (Bytes, Bytes)> {
+        let refuse =
+            |code: u16, why: &str| (ws::close(code, why, false), ws::close(1000, "", true));
+        let started = Instant::now();
+        let transform = self.state.transform.clone();
+        let (host, path) = (self.target.host.clone(), self.path.clone());
+        let ws::Message { op, data } = m;
+        let res =
+            tokio::task::spawn_blocking(move || transform.ws_message(&host, &path, data)).await;
+        let ms = started.elapsed().as_millis() as u64;
+        match res {
+            Ok(Ok(o)) => {
+                if o.unscanned > 0 && self.state.transform.block_unscanned() {
+                    let why = "parda_unscanned_blocked: a message parda cannot read was not sent";
+                    self.emit(415, BTreeMap::new(), ms, Some(why.into()), 0);
+                    return Err(refuse(1008, why));
+                }
+                if !o.counts.is_empty() || o.unscanned > 0 {
+                    self.emit(101, o.counts, ms, None, o.unscanned);
+                }
+                Ok(ws::frame(op, &o.body, true))
+            }
+            Ok(Err(r)) => {
+                self.emit(r.status, BTreeMap::new(), ms, Some(r.message.clone()), 0);
+                Err(refuse(1008, &r.message))
+            }
+            Err(_) => Err(refuse(
+                1011,
+                "parda failed to filter the message; it was not sent",
+            )),
+        }
+    }
+}
+
+/// Relay a WebSocket, message by message, until either side ends. The two
+/// directions run on their own, so a side that reads slowly holds up only
+/// what is sent to it.
+async fn relay_messages<C, S>(client: C, server: S, relay: Relay)
+where
+    C: AsyncRead + AsyncWrite + Unpin,
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    let (client_in, client_out) = tokio::io::split(client);
+    let (server_in, mut server_out) = tokio::io::split(server);
+    // Both directions may write to the client: a refusal, and the answers.
+    let client_out = tokio::sync::Mutex::new(client_out);
+    tokio::select! {
+        () = relay_out(client_in, &mut server_out, &client_out, &relay) => {}
+        () = relay_answers(server_in, &client_out, &relay) => {}
+    }
+    let _ = client_out.lock().await.shutdown().await;
+    let _ = server_out.shutdown().await;
+}
+
+/// Client to server: every message is filtered before it is sent on.
+async fn relay_out(
+    mut client: impl AsyncRead + Unpin,
+    server: &mut (impl AsyncWrite + Unpin),
+    back: &tokio::sync::Mutex<impl AsyncWrite + Unpin>,
+    relay: &Relay,
+) {
+    let mut reader = ws::Reader::default();
+    let mut buf = vec![0u8; 16 * 1024];
+    loop {
+        let Ok(n @ 1..) = client.read(&mut buf).await else {
+            return;
+        };
+        let messages = match reader.feed(&buf[..n]) {
+            Ok(m) => m,
+            Err(e) => {
+                let why = "parda could not read the message; it was not sent";
+                let _ = back
+                    .lock()
+                    .await
+                    .write_all(&ws::close(e.code(), why, false))
+                    .await;
+                return;
+            }
+        };
+        for m in messages {
+            let data = matches!(m.op, ws::Op::Text | ws::Op::Binary) && !m.data.is_empty();
+            let out = if data {
+                match relay.outgoing(m).await {
+                    Ok(frame) => frame,
+                    Err((to_client, to_server)) => {
+                        let _ = back.lock().await.write_all(&to_client).await;
+                        let _ = server.write_all(&to_server).await;
+                        return;
+                    }
+                }
+            } else {
+                ws::frame(m.op, &m.data, true)
+            };
+            if server.write_all(&out).await.is_err() {
+                return;
+            }
+        }
+        if server.flush().await.is_err() {
+            return;
+        }
+    }
+}
+
+/// Server to client: text messages get the user's values back.
+async fn relay_answers(
+    mut server: impl AsyncRead + Unpin,
+    client: &tokio::sync::Mutex<impl AsyncWrite + Unpin>,
+    relay: &Relay,
+) {
+    let mut answers = relay
+        .state
+        .transform
+        .ws_answers(&relay.target.host, &relay.path);
+    let mut reader = ws::Reader::default();
+    let mut buf = vec![0u8; 16 * 1024];
+    let texts = |texts: Vec<String>| -> Vec<Bytes> {
+        texts
+            .iter()
+            .map(|t| ws::frame(ws::Op::Text, t.as_bytes(), false))
+            .collect()
+    };
+    loop {
+        let read = server.read(&mut buf).await;
+        let messages = match read {
+            Ok(n @ 1..) => reader.feed(&buf[..n]).ok(),
+            _ => None,
+        };
+        let mut frames = Vec::new();
+        let ended = messages.is_none();
+        for m in messages.unwrap_or_default() {
+            let text = match m.op {
+                ws::Op::Text => std::str::from_utf8(&m.data).ok(),
+                _ => None,
+            };
+            match (answers.take(), text) {
+                (Some(mut a), Some(t)) => {
+                    let t = t.to_string();
+                    // Restoring may read the vault or wait on its locks.
+                    let done = tokio::task::spawn_blocking(move || {
+                        let out = a.message(&t);
+                        (a, out)
+                    })
+                    .await;
+                    let Ok((a, out)) = done else { return };
+                    answers = Some(a);
+                    frames.extend(texts(out));
+                }
+                (a, _) => {
+                    answers = a;
+                    // What is held goes out before the connection closes.
+                    if m.op == ws::Op::Close
+                        && let Some(a) = answers.as_mut()
+                    {
+                        frames.extend(texts(a.finish()));
+                    }
+                    frames.push(ws::frame(m.op, &m.data, false));
+                }
+            }
+        }
+        if ended && let Some(a) = answers.as_mut() {
+            frames.extend(texts(a.finish()));
+        }
+        let mut out = client.lock().await;
+        for f in frames {
+            if out.write_all(&f).await.is_err() {
+                return;
+            }
+        }
+        if out.flush().await.is_err() || ended {
+            return;
+        }
+    }
+}
+
+/// Is this upgrade request a WebSocket handshake?
+pub(crate) fn is_websocket(headers: &HeaderMap) -> bool {
+    headers
+        .get(UPGRADE)
+        .is_some_and(|v| v.as_bytes().eq_ignore_ascii_case(b"websocket"))
+}
+
+/// Does the request ask to switch protocols?
 pub(crate) fn is_upgrade(headers: &HeaderMap) -> bool {
     headers.contains_key(UPGRADE) && connection_tokens(headers).iter().any(|t| t == "upgrade")
 }

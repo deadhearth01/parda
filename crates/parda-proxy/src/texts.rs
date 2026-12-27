@@ -32,8 +32,21 @@ fn text_key(k: &str) -> bool {
 fn plain_key(k: &str) -> bool {
     matches!(
         k,
-        "type" | "id" | "role" | "model" | "object" | "url" | "file_id" | "format" | "voice" | "size"
-            | "tool_call_id" | "tool_choice" | "detail" | "b64_json" | "data"
+        "type"
+            | "id"
+            | "role"
+            | "model"
+            | "object"
+            | "url"
+            | "file_id"
+            | "format"
+            | "voice"
+            | "size"
+            | "tool_call_id"
+            | "tool_choice"
+            | "detail"
+            | "b64_json"
+            | "data"
     ) || k.ends_with("_id")
 }
 

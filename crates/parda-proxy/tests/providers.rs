@@ -20,9 +20,10 @@ async fn tagged(r: Responder) -> Setup {
             c.replace.style = Style::Token;
             c.proxy.gemini_upstream = c.proxy.openai_upstream.clone();
             for p in PROVIDERS {
-                c.proxy
-                    .upstreams
-                    .insert(p.name.into(), format!("{}/up/{}", c.proxy.openai_upstream, p.name));
+                c.proxy.upstreams.insert(
+                    p.name.into(),
+                    format!("{}/up/{}", c.proxy.openai_upstream, p.name),
+                );
             }
         },
         None,
@@ -56,7 +57,13 @@ async fn every_named_service_is_filtered_and_restored() {
     for p in PROVIDERS {
         let path = format!("/{}{}/chat/completions", p.name, p.base_path);
         let body = json!({"model": "m", "messages": [{"role": "user", "content": prompt()}]});
-        let r = s.client.post(s.url(&path)).json(&body).send().await.unwrap();
+        let r = s
+            .client
+            .post(s.url(&path))
+            .json(&body)
+            .send()
+            .await
+            .unwrap();
         assert_eq!(r.status(), 200, "{path}");
         let v: Value = r.json().await.unwrap();
         assert_eq!(v["choices"][0]["message"]["content"], prompt(), "{path}");
@@ -155,11 +162,15 @@ async fn gemini_streams_restore_across_any_split() {
                 .into_iter()
                 .enumerate()
                 .map(|(i, p)| {
-                    let mut c = json!({"index": 0, "content": {"role": "model", "parts": [{"text": p}]}});
+                    let mut c =
+                        json!({"index": 0, "content": {"role": "model", "parts": [{"text": p}]}});
                     if i == last && n.parse::<usize>().unwrap() % 2 == 0 {
                         c["finishReason"] = json!("STOP");
                     }
-                    (0, sse(None, &json!({"modelVersion": "g", "candidates": [c]})))
+                    (
+                        0,
+                        sse(None, &json!({"modelVersion": "g", "candidates": [c]})),
+                    )
                 })
                 .collect(),
         )
@@ -169,7 +180,8 @@ async fn gemini_streams_restore_across_any_split() {
     // The tagged answer is "Hi [NAME_1], mail [EMAIL_1]".
     let splits = cuts("Hi [NAME_1], mail [EMAIL_1]").len();
     for n in 0..splits {
-        let body = json!({"contents": [{"role": "user", "parts": [{"text": format!("{n}|{text}")}]}]});
+        let body =
+            json!({"contents": [{"role": "user", "parts": [{"text": format!("{n}|{text}")}]}]});
         let r = s
             .client
             .post(s.url("/v1beta/models/g:streamGenerateContent?alt=sse"))
@@ -201,10 +213,19 @@ async fn openai_text_endpoints_are_filtered() {
     let p = prompt();
     for (path, body) in [
         ("/v1/images/generations", json!({"model": "m", "prompt": p})),
-        ("/v1/audio/speech", json!({"model": "m", "voice": "a", "input": p})),
+        (
+            "/v1/audio/speech",
+            json!({"model": "m", "voice": "a", "input": p}),
+        ),
         ("/v1/moderations", json!({"input": [p]})),
-        ("/v1/assistants", json!({"model": "m", "name": "x", "instructions": p})),
-        ("/v1/threads", json!({"messages": [{"role": "user", "content": p}]})),
+        (
+            "/v1/assistants",
+            json!({"model": "m", "name": "x", "instructions": p}),
+        ),
+        (
+            "/v1/threads",
+            json!({"messages": [{"role": "user", "content": p}]}),
+        ),
         (
             "/v1/threads/thread_1/messages",
             json!({"role": "user", "content": [{"type": "text", "text": p}]}),
@@ -213,10 +234,22 @@ async fn openai_text_endpoints_are_filtered() {
             "/v1/threads/thread_1/runs",
             json!({"assistant_id": "asst_1", "additional_instructions": p}),
         ),
-        ("/v1/realtime/sessions", json!({"model": "m", "instructions": p})),
-        ("/v1/fim/completions", json!({"model": "m", "prompt": p, "suffix": p})),
-        ("/v1/rerank", json!({"query": p, "documents": [p, {"text": p}]})),
-        ("/chat/completions", json!({"messages": [{"role": "user", "content": p}]})),
+        (
+            "/v1/realtime/sessions",
+            json!({"model": "m", "instructions": p}),
+        ),
+        (
+            "/v1/fim/completions",
+            json!({"model": "m", "prompt": p, "suffix": p}),
+        ),
+        (
+            "/v1/rerank",
+            json!({"query": p, "documents": [p, {"text": p}]}),
+        ),
+        (
+            "/chat/completions",
+            json!({"messages": [{"role": "user", "content": p}]}),
+        ),
         (
             "/openai/deployments/gpt/chat/completions?api-version=1",
             json!({"messages": [{"role": "user", "content": p}]}),
@@ -273,4 +306,39 @@ async fn assistant_streams_are_restored() {
     assert_eq!(text, format!("Hi {NAME}"));
     assert_eq!(done, format!("Hi {NAME}"));
     assert_clean(&s.mock.last());
+}
+
+/// Only parda's own interception listener may name a host (`/@host/…`) or
+/// come with a page's `Origin`.
+#[tokio::test]
+async fn delegated_requests_need_the_token() {
+    let s = tagged(responder(|_| Reply::Json(StatusCode::OK, json!({})))).await;
+    let body = json!({"messages": [{"role": "user", "content": NAME}]});
+    let url = s.url("/@no-such-host.invalid/v1/chat/completions");
+    let post = |token: Option<&str>| {
+        let mut r = s
+            .client
+            .post(&url)
+            .header("origin", "https://platform.openai.com")
+            .json(&body);
+        if let Some(t) = token {
+            r = r.header(parda_proxy::DELEGATE_HEADER, t);
+        }
+        r.send()
+    };
+    assert_eq!(post(None).await.unwrap().status(), 403);
+    assert_eq!(post(Some("wrong")).await.unwrap().status(), 403);
+    let r = post(Some(s.state.delegate_token())).await.unwrap();
+    assert_eq!(r.status(), 502, "accepted, but there is no such host");
+    // Without an Origin a wrong token still names no host.
+    let r = s.client.post(&url).json(&body).send().await.unwrap();
+    assert_ne!(r.status(), 502);
+    assert!(
+        s.mock
+            .seen
+            .lock()
+            .unwrap()
+            .iter()
+            .all(|x| !x.text().contains("Ravi"))
+    );
 }

@@ -63,6 +63,18 @@ pub struct ProxyEvent {
     pub error: Option<String>,
 }
 
+/// Set by parda's interception listener on requests it hands to this proxy
+/// (an IDE extension calling an AI API directly). With the right token such
+/// a request may name any host as `/@host/path`, and may carry the browser's
+/// `Origin`: the listener has already checked where it was going.
+pub const DELEGATE_HEADER: &str = "x-parda-delegated";
+
+/// Does the proxy know how to filter `method path`? (`path` without the
+/// query.)
+pub fn filters(method: &http::Method, path: &str) -> bool {
+    route::route(method, &normalize_path(path), &http::HeaderMap::new()).rewrites()
+}
+
 /// Distinct vault scopes (`x-parda-scope`) one proxy accepts, the default
 /// scope included: each one keeps an in-memory restore index for the life
 /// of the daemon.
@@ -78,6 +90,9 @@ pub struct ProxyState {
     scopes: Mutex<HashSet<String>>,
     pub events: broadcast::Sender<ProxyEvent>,
     pub http: reqwest::Client,
+    /// Proves that a request comes from parda's own interception listener
+    /// ([`DELEGATE_HEADER`]). New for every daemon run.
+    delegate: String,
 }
 
 impl ProxyState {
@@ -105,7 +120,18 @@ impl ProxyState {
             scopes: Mutex::new(HashSet::from([DEFAULT_SCOPE.to_string()])),
             events,
             http,
+            delegate: {
+                use rand::RngCore;
+                let mut b = [0u8; 24];
+                rand::rngs::OsRng.fill_bytes(&mut b);
+                b.iter().map(|b| format!("{b:02x}")).collect()
+            },
         }))
+    }
+
+    /// The value [`DELEGATE_HEADER`] must have.
+    pub fn delegate_token(&self) -> &str {
+        &self.delegate
     }
 
     /// The settings in force; each request uses one snapshot.

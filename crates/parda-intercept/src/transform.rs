@@ -103,6 +103,24 @@ pub trait BodyTransform: Send + Sync + 'static {
         Ok(out)
     }
 
+    /// One message a client sends over a WebSocket. The default filters it
+    /// like the body of a request without a content type.
+    fn ws_message(&self, host: &str, path: &str, data: Bytes) -> Result<RequestOutcome, Refusal> {
+        self.request_outcome(host, path, &http::HeaderMap::new(), data)
+    }
+
+    /// Rewrites the text messages a server sends over a WebSocket on `path`;
+    /// `None` (the default) passes them through.
+    fn ws_answers(&self, host: &str, path: &str) -> Option<Box<dyn MessageTransform>> {
+        let _ = (host, path);
+        None
+    }
+
+    /// Must messages parda cannot read (binary data) stop the connection?
+    fn block_unscanned(&self) -> bool {
+        false
+    }
+
     /// The hosts to decrypt right now, for a transform that keeps a live
     /// list (the engine transform follows `intercept.hosts` through its
     /// `set_config`). The server asks on every CONNECT and PAC request;
@@ -110,6 +128,14 @@ pub trait BodyTransform: Send + Sync + 'static {
     fn hosts(&self) -> Option<crate::HostList> {
         None
     }
+}
+
+/// Rewrites the text messages of one WebSocket, in order.
+pub trait MessageTransform: Send {
+    /// The messages to send in place of `text` (held-back text first).
+    fn message(&mut self, text: &str) -> Vec<String>;
+    /// The connection ends: messages for what is still held.
+    fn finish(&mut self) -> Vec<String>;
 }
 
 /// Rewrites one response body chunk by chunk, without buffering it whole.

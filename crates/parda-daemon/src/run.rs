@@ -11,7 +11,7 @@ use parda_clip::ClipHandle;
 use parda_core::{Config, MlDetector};
 use parda_detect::RulesFile;
 use parda_engine::{Engine, EngineError, EngineOptions};
-use parda_intercept::{EngineTransform, HostList, InterceptState, serve_with_shutdown};
+use parda_intercept::{AgentRoute, EngineTransform, HostList, InterceptState, serve_with_shutdown};
 use parda_ipc::{Event, Handler, Request, Response};
 use parda_ml::ExecutionProvider;
 use serde_json::{Value, json};
@@ -620,6 +620,40 @@ impl Shared {
         }
     }
 
+    /// How the interception listener hands AI API calls to the agent proxy,
+    /// when that is running.
+    fn agent_route(&self) -> Option<AgentRoute> {
+        let addr = (*self.proxy_addr.read().unwrap_or_else(|e| e.into_inner()))?;
+        let proxy = self
+            .proxy
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()?;
+        let client = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .no_proxy()
+            .build()
+            .ok()?;
+        Some(AgentRoute {
+            url: Box::new(move |method, host, port, path_and_query| {
+                let path = path_and_query.split('?').next().unwrap_or("");
+                parda_proxy::filters(method, path).then(|| {
+                    let host = if port == 443 {
+                        host.to_string()
+                    } else {
+                        format!("{host}:{port}")
+                    };
+                    format!("http://{addr}/@{host}{path_and_query}")
+                })
+            }),
+            proof: (
+                http::HeaderName::from_static(parda_proxy::DELEGATE_HEADER),
+                http::HeaderValue::from_str(proxy.delegate_token()).ok()?,
+            ),
+            client,
+        })
+    }
+
     fn start_intercept(&self, config: &Config, rebind: bool) -> Result<InterceptRun, String> {
         if !ca_store::ca_exists(&self.paths) {
             return Err(NO_CA.into());
@@ -646,8 +680,9 @@ impl Shared {
         let transform = Arc::new(EngineTransform::new(self.engine.clone(), &config.intercept));
         let hosts = HostList::new(&config.intercept.hosts);
         let sites = hosts.entries().len();
-        let state = InterceptState::new(Arc::new(ca), hosts, transform.clone(), tx)
+        let mut state = InterceptState::new(Arc::new(ca), hosts, transform.clone(), tx)
             .map_err(|e| format!("intercept: {e:#}"))?;
+        state.agent = self.agent_route();
         write_private(&self.paths.intercept_addr_file(), &addr.to_string())
             .map_err(|e| format!("intercept: cannot write intercept.addr: {e}"))?;
 

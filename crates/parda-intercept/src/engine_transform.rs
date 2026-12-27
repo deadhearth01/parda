@@ -118,9 +118,10 @@ impl EngineTransform {
         }
         let (_, in_body) = body.walk(&rules, &mut collect)?;
         unscanned += in_body;
-        // An upgrade (WebSocket) tunnels its frames unread: one unscanned
-        // part, refused before the handshake leaves under "block".
-        if crate::server::is_upgrade(headers) {
+        // WebSocket messages are filtered one by one as they come. Any other
+        // upgrade is tunnelled unread: one unscanned part, refused before
+        // the handshake leaves under "block".
+        if crate::server::is_upgrade(headers) && !crate::server::is_websocket(headers) {
             unscanned += 1;
         }
         if unscanned > 0 && st.unscanned == UnscannedMedia::Block {
@@ -453,6 +454,17 @@ impl BodyTransform for EngineTransform {
                 crate::restore::for_stream_only(&self.engine, &scope(), content_type)
             }
         }
+    }
+
+    fn ws_answers(&self, host: &str, path: &str) -> Option<Box<dyn crate::MessageTransform>> {
+        sites::restores_messages(host, path).then(|| {
+            let scope = self.settings().scope_for(host);
+            Box::new(crate::live::LiveMessages::new(&self.engine, &scope)) as Box<_>
+        })
+    }
+
+    fn block_unscanned(&self) -> bool {
+        self.settings().unscanned == UnscannedMedia::Block
     }
 
     fn request_outcome(
