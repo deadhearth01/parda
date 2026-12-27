@@ -26,11 +26,11 @@
 
 <p align="center">
   <a href="https://github.com/deadhearth01/parda/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/deadhearth01/parda/actions/workflows/ci.yml/badge.svg?branch=main"></a>
-  <a href="#license"><img alt="License: Apache-2.0 or MIT" src="https://img.shields.io/badge/license-Apache--2.0%20or%20MIT-5B3FE0"></a>
-  <img alt="Rust 1.89 or newer" src="https://img.shields.io/badge/rust-1.89%2B-5B3FE0?logo=rust&logoColor=white">
-  <img alt="macOS, Linux and Windows" src="https://img.shields.io/badge/runs%20on-macOS%20%7C%20Linux%20%7C%20Windows-5B3FE0">
-  <img alt="Works offline" src="https://img.shields.io/badge/works-offline-D98A0B">
-  <a href="CONTRIBUTING.md"><img alt="Pull requests welcome" src="https://img.shields.io/badge/pull%20requests-welcome-D98A0B"></a>
+  <a href="#license"><img alt="License: Apache-2.0 or MIT" src="assets/readme/badges/license.svg" height="22"></a>
+  <a href="#install"><img alt="Rust 1.89 or newer" src="assets/readme/badges/rust.svg" height="22"></a>
+  <a href="#install"><img alt="Runs on macOS, Linux and Windows" src="assets/readme/badges/systems.svg" height="22"></a>
+  <a href="#why"><img alt="Works offline" src="assets/readme/badges/offline.svg" height="22"></a>
+  <a href="CONTRIBUTING.md"><img alt="Pull requests welcome" src="assets/readme/badges/welcome.svg" height="22"></a>
 </p>
 
 <br>
@@ -41,6 +41,7 @@
 
 The AI still understands the task: it knows that `[NAME_1]` is a person and `[EMAIL_1]` an address. The same person always gets the same tag, so it can follow who did what. *parda* (पर्दा) is the Hindi and Urdu word for curtain.
 
+<a id="why"></a>
 <h2><img src="assets/readme/icons/why.svg" width="30" align="center" alt="">&nbsp; Why you want it</h2>
 
 <img src="assets/readme/features.svg" width="100%" alt="Works offline: no account, no parda server. Instant: about 0.3 ms for a message. Answers stay normal: only the AI sees tags. Safe when unsure: text that parda cannot check is not sent. Locked away: real values are stored encrypted. Easy to undo: pause it, or let it put every setting back.">

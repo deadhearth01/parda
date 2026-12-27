@@ -535,6 +535,21 @@ def button(name, label, icon, strong=False):
     p.save()
 
 
+def badge(name, icon, key, value, tint="#5B3FE0", pack="fill"):
+    """A small two-part badge, drawn here so that no outside service is needed."""
+    a = round(width(key, 15, "inter-600")) + 42
+    b = round(width(value, 15, "inter-700")) + 22
+    p = Picture(f"badges/{name}", a + b, 30, f"{key}: {value}", f"{key}: {value}")
+    p.defs += f'<clipPath id="r"><rect width="{a + b}" height="30" rx="8"/></clipPath>'
+    p.add(
+        f'<g clip-path="url(#r)"><rect width="{a}" height="30" fill="#2B2650"/><rect x="{a}" width="{b}" height="30" fill="{tint}"/></g>'
+    )
+    p.icon(icon, 11, 7, 16, "#FFD27A", pack)
+    p.text(33, 20.5, key, 15, "#FFFFFF", "inter-600")
+    p.text(a + 11, 20.5, value, 15, "#FFFFFF" if tint != AMBER else "#221A00", "inter-700")
+    p.save()
+
+
 def heading_icon(name, icon):
     p = Picture(f"icons/{name}", 64, 64, name, name)
     p.add('<rect width="64" height="64" rx="18" fill="#5B3FE0"/>')
@@ -559,6 +574,11 @@ button("macos", "macOS", "apple-logo")
 button("linux", "Linux", "linux-logo")
 button("windows", "Windows", "windows-logo")
 button("source", "From source", "code")
+badge("license", "scales", "license", "Apache-2.0 or MIT")
+badge("rust", "rust", "Rust", "1.89+", pack="brand")
+badge("systems", "desktop", "runs on", "macOS, Linux, Windows")
+badge("offline", "wifi-slash", "works", "offline", AMBER)
+badge("welcome", "git-branch", "pull requests", "welcome", AMBER)
 for name, icon in {
     "message": "chat-circle",
     "install": "download-simple",
