@@ -477,8 +477,9 @@ async fn write_response(writer: &mut (impl AsyncWrite + Unpin), response: Respon
 }
 
 async fn connection(stream: AsyncStream, handler: Arc<dyn Handler>) -> Result<()> {
-    let (reader, mut writer) = stream.split();
-    let mut reader = tokio::io::BufReader::new(reader);
+    // Both directions at once, through shared references.
+    let mut writer = &stream;
+    let mut reader = tokio::io::BufReader::new(&stream);
     loop {
         let frame = match read_frame(&mut reader).await {
             Ok(Some(frame)) => frame,
