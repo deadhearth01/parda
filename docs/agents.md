@@ -1,5 +1,7 @@
 # Using parda with AI agents
 
+`parda protect` finds your tools and sets all of this up; `parda unprotect` undoes it; `parda run TOOL` protects one start of any program. What follows is what they do, for doing it by hand.
+
 The proxy listens on `http://127.0.0.1:8787`. Point a tool's API base URL at it; your API key passes through untouched and is never stored.
 
 ## Claude Code
@@ -19,22 +21,25 @@ Everything Claude Code sends — your prompts, files it reads, command output, t
 
 ## Codex CLI
 
-```sh
-export OPENAI_BASE_URL=http://127.0.0.1:8787/v1
-codex
-```
-
-or a provider in `~/.codex/config.toml`:
+First line of `~/.codex/config.toml` (Codex reads no environment variable for this):
 
 ```toml
-model_provider = "parda"
-
-[model_providers.parda]
-name = "OpenAI via parda"
-base_url = "http://127.0.0.1:8787/v1"
-env_key = "OPENAI_API_KEY"
-wire_api = "responses"
+openai_base_url = "http://127.0.0.1:8787/v1"
 ```
+
+This works with an API key and is meant to work signed in with ChatGPT, too (parda sends such requests on to chatgpt.com); only the API key has been tested.
+
+## Gemini CLI
+
+```sh
+parda run gemini
+```
+
+Do not export `GOOGLE_GEMINI_BASE_URL` for it: without a sign-in method in its settings Gemini CLI then refuses to start, and signed in with Google it ignores it. `parda protect` therefore makes `gemini` in your terminal mean `parda run gemini`; the same goes for OpenCode, Qwen Code, Crush, Aider, Goose, `llm` and GitHub Copilot CLI. Google's SDKs do follow the variable.
+
+## Any other program
+
+`parda run PROGRAM` sets the base-URL variables, an HTTPS proxy and a certificate file (your system's roots plus parda's) for that program only. AI services are filtered, everything else is tunnelled untouched. A program that ignores all of these cannot be filtered this way.
 
 ## SDKs
 
@@ -62,10 +67,11 @@ Send `x-parda-scope: my-project` on requests (most SDKs accept default headers) 
 
 | Situation | Response |
 |---|---|
-| The name model is missing or fails (strict mode) | `503`, error type `parda_ml_unavailable`; nothing is sent |
+| An installed model fails or times out (strict mode) | `503`, error type `parda_ml_unavailable`; nothing is sent |
 | A kind set to `block` is present | `400`, `parda_blocked` |
 | Images / PDFs in the request | forwarded unscanned and reported in the TUI; `unscanned_media = "block"` refuses them (`400 parda_unscanned_media`) |
 | The upstream returns an error | passed through, with surrogates in the message restored |
+| A WebSocket is asked for | `426`; Codex then uses HTTP at once |
 | A web page tries to call the proxy | `403` (Origin guard) |
 | Text sent to an endpoint parda does not know | `400`, `parda_unknown_endpoint` (unless the path is in `proxy.passthrough_paths`) |
 | A request body that is not a JSON object, or not JSON | `400`, `parda_unparseable_body` |

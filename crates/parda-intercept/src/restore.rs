@@ -335,6 +335,24 @@ fn sniff_after(text: &str, lead: Lead, end: bool) -> Option<TextKind> {
     })
 }
 
+/// The text of one answer arriving in pieces, restored as prose with every
+/// guard of a streamed answer.
+pub(crate) struct LiveText(TextRestorer);
+
+impl LiveText {
+    pub(crate) fn new(engine: &Engine, scope: &str) -> Self {
+        LiveText(TextRestorer::plain(engine, scope))
+    }
+
+    pub(crate) fn push(&mut self, piece: &str) -> String {
+        self.0.push(piece)
+    }
+
+    pub(crate) fn finish(&mut self) -> String {
+        self.0.finish()
+    }
+}
+
 impl TextRestorer {
     fn plain(engine: &Engine, scope: &str) -> Self {
         TextRestorer::Plain(Guarded::new(engine.stream_restorer(scope).url_safe()))

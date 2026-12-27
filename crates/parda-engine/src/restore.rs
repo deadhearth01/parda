@@ -1,12 +1,14 @@
 //! Finding surrogates in text and mapping them back to real values.
 //!
-//! One Aho-Corasick automaton per scope over the lower-cased surrogates
-//! (leftmost-longest, ASCII case-insensitive). A match counts only at word
-//! boundaries; when the longest match at a position fails that test, shorter
-//! surrogates starting at the same position are tried. The replacement keeps
-//! the case the model used (`ARJUN` → `RAVI`).
+//! One table per scope over the lower-cased surrogates (leftmost-longest,
+//! ASCII case-insensitive). A match counts only at word boundaries; when the
+//! longest match at a position fails that test, shorter surrogates starting
+//! at the same position are tried. The replacement keeps the case the model
+//! used (`ARJUN` → `RAVI`).
 
-use aho_corasick::{AhoCorasick, Input, MatchKind};
+use std::collections::{BTreeMap, HashMap};
+use std::ops::Bound;
+
 use parda_core::EntityKind;
 use parda_vault::surrogate::apply_case;
 
@@ -106,68 +108,162 @@ pub(crate) struct Found {
     pub pattern: usize,
 }
 
+/// One surrogate, lower-cased, and what it stands for.
+struct Pattern {
+    /// Every mapping whose surrogate lower-cases to this text.
+    targets: Vec<Entry>,
+    /// Does it start / end with a letter or digit?
+    alnum_edges: (bool, bool),
+}
+
+/// Where a pattern can stand relative to its first word.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Shape {
+    /// Bytes before the first word (`[` of `[NAME_1]`).
+    lead: u32,
+    len: u32,
+}
+
+/// The surrogates of a scope. Surrogates are added in place: nothing is
+/// rebuilt when a vault of any size gets a new value.
+///
+/// A word-bounded occurrence of a surrogate starts its first word at a word
+/// of the text, so the text's words are looked up in `words`; that gives the
+/// few lengths a surrogate starting there can have, and each candidate is
+/// looked up whole.
+#[derive(Default)]
 pub(crate) struct RestoreTable {
-    ac: Option<AhoCorasick>,
-    /// Per pattern: every mapping whose surrogate lower-cases to it.
-    targets: Vec<Vec<Entry>>,
-    /// Per pattern: does it start / end with a letter or digit?
-    alnum_edges: Vec<(bool, bool)>,
-    /// Lower-cased patterns, sorted, for prefix queries.
-    sorted: Vec<String>,
+    patterns: Vec<Pattern>,
+    /// Lower-cased surrogate → pattern. Ordered, for prefix queries.
+    by_text: BTreeMap<Box<str>, usize>,
+    exact: HashMap<Box<str>, usize, FastHash>,
+    /// First word → shapes, leftmost start first, then longest first.
+    words: HashMap<Box<str>, Vec<Shape>, FastHash>,
+    /// First two bytes of every first word: rejects most words of a text.
+    starts: StartSet,
+    /// First bytes of all patterns, for [`RestoreTable::hold_start`].
+    first_bytes: [u64; 4],
     max_len: usize,
 }
 
+/// A set of byte pairs.
+struct StartSet(Box<[u64; 1024]>);
+
+impl Default for StartSet {
+    fn default() -> Self {
+        StartSet(Box::new([0; 1024]))
+    }
+}
+
+impl StartSet {
+    fn key(word: &[u8]) -> usize {
+        let a = word[0].to_ascii_lowercase();
+        let b = word.get(1).map_or(0, u8::to_ascii_lowercase);
+        usize::from(a) << 8 | usize::from(b)
+    }
+    fn insert(&mut self, word: &[u8]) {
+        let k = Self::key(word);
+        self.0[k / 64] |= 1 << (k % 64);
+    }
+    fn contains(&self, word: &[u8]) -> bool {
+        let k = Self::key(word);
+        self.0[k / 64] & 1 << (k % 64) != 0
+    }
+}
+
+/// FNV-1a. The keys are parda's own stand-ins, not input an attacker picks.
+#[derive(Clone, Copy)]
+pub(crate) struct Fnv(u64);
+
+impl Default for Fnv {
+    fn default() -> Self {
+        Fnv(0xCBF2_9CE4_8422_2325)
+    }
+}
+
+impl std::hash::Hasher for Fnv {
+    fn write(&mut self, bytes: &[u8]) {
+        for &b in bytes {
+            self.0 = (self.0 ^ u64::from(b)).wrapping_mul(0x100_0000_01B3);
+        }
+    }
+    fn finish(&self) -> u64 {
+        self.0 ^ (self.0 >> 32)
+    }
+}
+
+type FastHash = std::hash::BuildHasherDefault<Fnv>;
+
+/// The first run of letters and digits in `s`.
+fn first_word(s: &str) -> Option<(usize, usize)> {
+    let start = s.find(char::is_alphanumeric)?;
+    let end = s[start..]
+        .find(|c: char| !c.is_alphanumeric())
+        .map_or(s.len(), |i| start + i);
+    Some((start, end))
+}
+
 impl RestoreTable {
+    #[cfg(test)]
     pub(crate) fn build<'a>(entries: impl IntoIterator<Item = &'a Entry>) -> Self {
-        let mut by_pattern: std::collections::BTreeMap<String, Vec<Entry>> = Default::default();
+        let mut t = RestoreTable::default();
         for e in entries {
-            if e.surrogate.is_empty() {
-                continue;
-            }
-            by_pattern
-                .entry(e.surrogate.to_ascii_lowercase())
-                .or_default()
-                .push(e.clone());
+            t.add(e.clone());
         }
-        let patterns: Vec<String> = by_pattern.keys().cloned().collect();
-        let targets: Vec<Vec<Entry>> = by_pattern.into_values().collect();
-        let alnum_edges = patterns
-            .iter()
-            .map(|p| {
-                (
-                    p.chars().next().is_some_and(char::is_alphanumeric),
-                    p.chars().next_back().is_some_and(char::is_alphanumeric),
-                )
-            })
-            .collect();
-        let max_len = patterns.iter().map(String::len).max().unwrap_or(0);
-        let ac = if patterns.is_empty() {
-            None
-        } else {
-            AhoCorasick::builder()
-                .match_kind(MatchKind::LeftmostLongest)
-                .ascii_case_insensitive(true)
-                .build(&patterns)
-                .map_err(|e| tracing::error!(error = %e, "cannot build restore automaton"))
-                .ok()
+        t
+    }
+
+    pub(crate) fn add(&mut self, e: Entry) {
+        let text = e.surrogate.to_ascii_lowercase();
+        if let Some(&i) = self.exact.get(text.as_str()) {
+            self.patterns[i].targets.push(e);
+            return;
+        }
+        // A surrogate always holds a letter or digit; one that did not
+        // could never be told from punctuation.
+        let Some((start, end)) = first_word(&text) else {
+            return;
         };
-        // BTreeMap keys are already sorted.
-        RestoreTable {
-            ac,
-            targets,
-            alnum_edges,
-            sorted: patterns,
-            max_len,
+        let i = self.patterns.len();
+        self.patterns.push(Pattern {
+            targets: vec![e],
+            alnum_edges: (
+                start == 0,
+                text.chars().next_back().is_some_and(char::is_alphanumeric),
+            ),
+        });
+        let shape = Shape {
+            lead: start as u32,
+            len: text.len() as u32,
+        };
+        self.starts.insert(&text.as_bytes()[start..end]);
+        let shapes = self.words.entry(text[start..end].into()).or_default();
+        if !shapes.contains(&shape) {
+            shapes.push(shape);
+            shapes.sort_by_key(|s| (std::cmp::Reverse(s.lead), std::cmp::Reverse(s.len)));
         }
+        let first = text.as_bytes()[0];
+        self.first_bytes[usize::from(first / 64)] |= 1 << (first % 64);
+        self.max_len = self.max_len.max(text.len());
+        self.exact.insert(text.as_str().into(), i);
+        self.by_text.insert(text.into(), i);
     }
 
     pub(crate) fn is_empty(&self) -> bool {
-        self.ac.is_none()
+        self.patterns.is_empty()
     }
 
-    /// Is `s` (ignoring ASCII case) one of the surrogates?
-    pub(crate) fn contains(&self, s: &str) -> bool {
-        self.sorted.binary_search(&s.to_ascii_lowercase()).is_ok()
+    /// Number of distinct surrogates. They are only ever added, so the ones
+    /// known at some moment are those numbered below the count at that time.
+    pub(crate) fn len(&self) -> usize {
+        self.patterns.len()
+    }
+
+    /// Is `s` (ignoring ASCII case) one of the first `known` surrogates?
+    pub(crate) fn contains_before(&self, s: &str, known: usize) -> bool {
+        self.exact
+            .get(s.to_ascii_lowercase().as_str())
+            .is_some_and(|&i| i < known)
     }
 
     fn bounded(
@@ -178,7 +274,7 @@ impl RestoreTable {
         pattern: usize,
         prev: Option<char>,
     ) -> bool {
-        let (first_alnum, last_alnum) = self.alnum_edges[pattern];
+        let (first_alnum, last_alnum) = self.patterns[pattern].alnum_edges;
         let before = if start == 0 {
             prev
         } else {
@@ -193,47 +289,79 @@ impl RestoreTable {
     /// `prev` is the character just before `text` (for streams). The end of
     /// `text` counts as a boundary.
     pub(crate) fn find(&self, text: &str, prev: Option<char>) -> Vec<Found> {
-        let Some(ac) = &self.ac else {
-            return Vec::new();
-        };
-        let mut out = Vec::new();
+        let mut out: Vec<Found> = Vec::new();
+        if self.patterns.is_empty() {
+            return out;
+        }
+        let bytes = text.as_bytes();
+        let mut lower = String::new();
         let mut pos = 0;
-        while pos < text.len() {
-            let Some(m) = ac.find(Input::new(text).span(pos..text.len())) else {
-                break;
+        let mut i = 0;
+        while i < bytes.len() {
+            // The next run of letters and digits.
+            let b = bytes[i];
+            if b.is_ascii() {
+                if !b.is_ascii_alphanumeric() {
+                    i += 1;
+                    continue;
+                }
+            } else {
+                let c = text[i..].chars().next().unwrap_or(' ');
+                if !c.is_alphanumeric() {
+                    i += c.len_utf8();
+                    continue;
+                }
+            }
+            let start = i;
+            while i < bytes.len() {
+                if bytes[i].is_ascii() {
+                    if !bytes[i].is_ascii_alphanumeric() {
+                        break;
+                    }
+                    i += 1;
+                } else {
+                    let c = text[i..].chars().next().unwrap_or(' ');
+                    if !c.is_alphanumeric() {
+                        break;
+                    }
+                    i += c.len_utf8();
+                }
+            }
+            let word = &text[start..i];
+            if start < pos || !self.starts.contains(word.as_bytes()) {
+                continue;
+            }
+            lower.clear();
+            lower.push_str(word);
+            lower.make_ascii_lowercase();
+            let Some(shapes) = self.words.get(lower.as_str()) else {
+                continue;
             };
-            let start = m.start();
-            let (mut end, mut pattern) = (m.end(), m.pattern().as_usize());
-            loop {
-                if text.is_char_boundary(end) && self.bounded(text, start, end, pattern, prev) {
+            for s in shapes {
+                let Some(from) = start.checked_sub(s.lead as usize) else {
+                    continue;
+                };
+                let end = from + s.len as usize;
+                if from < pos {
+                    continue;
+                }
+                let Some(candidate) = text.get(from..end) else {
+                    continue;
+                };
+                lower.clear();
+                lower.push_str(candidate);
+                lower.make_ascii_lowercase();
+                if let Some(&pattern) = self.exact.get(lower.as_str())
+                    && self.bounded(text, from, end, pattern, prev)
+                {
                     out.push(Found {
-                        start,
+                        start: from,
                         end,
                         pattern,
                     });
                     pos = end;
+                    i = i.max(end);
                     break;
-                }
-                // Try a shorter surrogate starting at the same place.
-                let limit = text[..end]
-                    .char_indices()
-                    .next_back()
-                    .map_or(start, |(i, _)| i);
-                let shorter = if limit > start {
-                    ac.find(Input::new(text).span(start..limit))
-                        .filter(|s| s.start() == start)
-                } else {
-                    None
-                };
-                match shorter {
-                    Some(s) => {
-                        end = s.end();
-                        pattern = s.pattern().as_usize();
-                    }
-                    None => {
-                        pos = start + text[start..].chars().next().map_or(1, char::len_utf8);
-                        break;
-                    }
                 }
             }
         }
@@ -242,7 +370,7 @@ impl RestoreTable {
 
     /// The real value for an occurrence `matched` of `pattern`.
     pub(crate) fn replacement(&self, pattern: usize, matched: &str) -> String {
-        let entries = &self.targets[pattern];
+        let entries = &self.patterns[pattern].targets;
         if let Some(e) = entries.iter().find(|e| e.surrogate == matched) {
             return e.real.clone();
         }
@@ -259,7 +387,7 @@ impl RestoreTable {
 
     /// The kind behind `pattern` (first mapping).
     pub(crate) fn kind(&self, pattern: usize) -> &EntityKind {
-        &self.targets[pattern][0].kind
+        &self.patterns[pattern].targets[0].kind
     }
 
     /// Replace `found` occurrences (sorted, non-overlapping, all inside
@@ -278,6 +406,26 @@ impl RestoreTable {
         }
         out.push_str(&text[pos..]);
         out
+    }
+
+    /// Does replacing `found` in `text` give exactly `want`? Compared piece
+    /// by piece, without building the restored text.
+    pub(crate) fn restores_to(&self, text: &str, found: &[Found], want: &str) -> bool {
+        let (mut pos, mut at) = (0, 0);
+        let mut eat = |piece: &str| {
+            let ok = want.as_bytes()[at..].starts_with(piece.as_bytes());
+            at += piece.len();
+            ok
+        };
+        for f in found {
+            if !eat(&text[pos..f.start])
+                || !eat(&self.replacement(f.pattern, &text[f.start..f.end]))
+            {
+                return false;
+            }
+            pos = f.end;
+        }
+        eat(&text[pos..]) && at == want.len()
     }
 
     /// Restore every surrogate in `text`.
@@ -304,17 +452,27 @@ impl RestoreTable {
     /// prefix of some surrogate, or `text.len()` if there is none. A stream
     /// must hold that suffix back until more text decides it.
     pub(crate) fn hold_start(&self, text: &str) -> usize {
-        if self.sorted.is_empty() || text.is_empty() {
+        if self.patterns.is_empty() || text.is_empty() {
             return text.len();
         }
-        let lower = text.to_ascii_lowercase();
         let mut from = text.len().saturating_sub(self.max_len);
         while !text.is_char_boundary(from) {
             from += 1;
         }
-        for (i, _) in text[from..].char_indices() {
+        let mut lower = String::new();
+        for (i, b) in text.as_bytes()[from..].iter().enumerate() {
+            let b = b.to_ascii_lowercase();
+            if self.first_bytes[usize::from(b / 64)] & 1 << (b % 64) == 0 {
+                continue;
+            }
             let s = from + i;
-            if self.is_prefix(&lower[s..]) {
+            if !text.is_char_boundary(s) {
+                continue;
+            }
+            lower.clear();
+            lower.push_str(&text[s..]);
+            lower.make_ascii_lowercase();
+            if self.is_prefix(&lower) {
                 return s;
             }
         }
@@ -322,8 +480,10 @@ impl RestoreTable {
     }
 
     fn is_prefix(&self, s: &str) -> bool {
-        let idx = self.sorted.partition_point(|p| p.as_str() < s);
-        self.sorted.get(idx).is_some_and(|p| p.starts_with(s))
+        self.by_text
+            .range::<str, _>((Bound::Included(s), Bound::Unbounded))
+            .next()
+            .is_some_and(|(p, _)| p.starts_with(s))
     }
 }
 

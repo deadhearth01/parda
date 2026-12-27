@@ -1,20 +1,60 @@
 //! `parda` — the command-line interface.
 
+mod apps;
 mod commands;
+mod wire;
 
 use std::io::IsTerminal;
 
 use clap::{CommandFactory, Parser, Subcommand};
 
+const HELP: &str = "\
+{about}
+
+Usage: parda [COMMAND]
+
+Everyday
+  parda                     the dashboard: watch it work, change settings
+  parda protect             find your AI tools and browsers and protect them
+  parda apps                which AI tools are protected
+  parda on | off            resume or pause protection
+  parda run CMD …           run one program protected (`parda run gemini`)
+  parda check TEXT          what would be hidden in this text
+  parda add NAME            always hide this person
+  parda allow TERM          never hide this term
+
+Running it
+  parda start | stop | restart | status
+  parda doctor              check the installation and explain problems
+  parda logs [-f]           what parda has been doing (never your data)
+  parda unprotect           put every setting back as it was
+
+Text on the command line
+  parda redact | restore | scan [TEXT|-] [--json]
+  parda paste-safe          paste a filtered version of the clipboard
+
+Full control
+  parda config list | get | set | unset | edit
+  parda rules show | edit | add-person | allow
+  parda model list | pull | use | import
+  parda vault stats | wipe | reset
+  parda service install | uninstall | status
+  parda intercept on | off | status      parda ca create | install | …
+  parda env TOOL            print settings for one tool
+  parda completions SHELL   tab completion
+
+{options}
+
+`parda COMMAND --help` explains each one.
+";
+
 #[derive(Parser)]
 #[command(
     name = "parda",
     version,
-    about = "Local PII filter for AI chats and agents",
-    long_about = "parda replaces names, contacts, IDs and secrets with realistic stand-ins before \
-text reaches a cloud AI, and puts the real values back in the answers. Everything runs on this \
-machine.\n\nStart with `parda setup`, then point your agent at the proxy (`parda env claude`). \
-Run `parda` alone in a terminal for the dashboard."
+    about = "parda keeps personal data out of AI: names, contacts, IDs and secrets are \
+replaced on this computer before anything is sent, and put back in the answers.",
+    help_template = HELP
 )]
 struct Cli {
     /// No subcommand: the dashboard in a terminal, this help otherwise.
@@ -42,8 +82,69 @@ enum Command {
         #[arg(long)]
         dump: bool,
     },
+    /// Start parda in the background.
+    Start,
     /// Stop the running daemon.
     Stop,
+    /// Stop and start again (after a setting that needs it).
+    Restart,
+    /// Find the AI tools on this computer and send their traffic through
+    /// parda: coding agents, terminals, browsers and desktop apps.
+    Protect {
+        /// Only these tools (ids from `parda apps`); all found by default.
+        apps: Vec<String>,
+        /// Answer yes to every question.
+        #[arg(short, long)]
+        yes: bool,
+        /// Leave browsers and desktop apps out.
+        #[arg(long)]
+        no_web: bool,
+        /// Do not start parda at login.
+        #[arg(long)]
+        no_service: bool,
+    },
+    /// Put back every setting `parda protect` changed.
+    Unprotect {
+        /// Only these tools; everything by default.
+        apps: Vec<String>,
+    },
+    /// List the AI tools on this computer and whether each is protected.
+    Apps {
+        /// Also list tools that are not installed.
+        #[arg(long)]
+        all: bool,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Run one program with everything it sends to an AI filtered.
+    Run {
+        /// The program and its arguments.
+        #[arg(required = true, trailing_var_arg = true, allow_hyphen_values = true)]
+        command: Vec<String>,
+    },
+    /// Show what parda finds in a text and what would be sent instead.
+    Check {
+        /// The text, or `-` for standard input.
+        text: Option<String>,
+    },
+    /// Always hide this person (short for `parda rules add-person`).
+    Add { name: String },
+    /// Never hide this term (short for `parda rules allow`).
+    Allow { term: String },
+    /// Read and change settings.
+    #[command(subcommand)]
+    Config(ConfigCmd),
+    /// Show the log.
+    Logs {
+        /// Keep printing new lines.
+        #[arg(short, long)]
+        follow: bool,
+        /// How many of the last lines to show.
+        #[arg(short = 'n', long, default_value_t = 40)]
+        lines: usize,
+    },
+    /// Print a tab-completion script.
+    Completions { shell: clap_complete::Shell },
     /// Turn protection on (the default).
     On,
     /// Pause protection: text is sent unredacted until `parda on`.
@@ -109,9 +210,29 @@ enum Command {
     Intercept(InterceptCmd),
     /// Print environment settings that route an agent through parda.
     Env {
-        #[arg(value_parser = ["claude", "codex", "openai", "anthropic"])]
+        /// claude, codex, openai, gemini, shell, or a service (openrouter,
+        /// groq, mistral, …; `parda env list` shows them all).
         agent: String,
     },
+}
+
+#[derive(Subcommand)]
+enum ConfigCmd {
+    /// Every setting and its value.
+    List {
+        #[arg(long)]
+        json: bool,
+    },
+    /// Print one setting (`detect.mode`).
+    Get { key: String },
+    /// Change one setting; a running parda applies it at once.
+    Set { key: String, value: String },
+    /// Put one setting back to its default.
+    Unset { key: String },
+    /// Open the file in $EDITOR.
+    Edit,
+    /// Where the file is.
+    Path,
 }
 
 #[derive(Subcommand)]
@@ -236,7 +357,41 @@ fn main() {
             verbose,
         } => commands::daemon::run(!no_proxy, !no_clipboard, !no_hotkey, verbose),
         Command::Tui { dump } => commands::tui::run(dump),
+        Command::Start => commands::start::run(),
         Command::Stop => commands::status::stop(),
+        Command::Restart => commands::start::restart(),
+        Command::Protect {
+            apps,
+            yes,
+            no_web,
+            no_service,
+        } => commands::protect::protect(&commands::protect::Options {
+            apps,
+            yes,
+            no_web,
+            no_service,
+        }),
+        Command::Unprotect { apps } => commands::protect::unprotect(&apps),
+        Command::Apps { all, json } => commands::protect::list(all, json),
+        Command::Run { command } => commands::run::run(&command),
+        Command::Check { text } => commands::redact::check(text),
+        Command::Add { name } => {
+            commands::rules::add_person(name, Vec::new(), Vec::new(), Vec::new())
+        }
+        Command::Allow { term } => commands::rules::allow(term),
+        Command::Config(c) => match c {
+            ConfigCmd::List { json } => commands::config::list(json),
+            ConfigCmd::Get { key } => commands::config::get(&key),
+            ConfigCmd::Set { key, value } => commands::config::set(&key, Some(&value)),
+            ConfigCmd::Unset { key } => commands::config::set(&key, None),
+            ConfigCmd::Edit => commands::config::edit(),
+            ConfigCmd::Path => commands::config::path(),
+        },
+        Command::Logs { follow, lines } => commands::status::logs(follow, lines),
+        Command::Completions { shell } => {
+            clap_complete::generate(shell, &mut Cli::command(), "parda", &mut std::io::stdout());
+            Ok(())
+        }
         Command::On => commands::protection::set(true),
         Command::Off => commands::protection::set(false),
         Command::Status { json } => commands::status::run(json),

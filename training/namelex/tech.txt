@@ -1,0 +1,20 @@
+# Tools, products, projects and languages that share a word with a name.
+ruby julia jade jenkins travis cassandra athena apollo claude gemini alexa siri cortana maven celery django jinja
+pascal ada haskell erlang swift java crystal carbon hudson helm hermes pandas luna aurora sierra ventura sonoma
+monterey catalina jasmine karma cypress playwright chai mocha jest ava vite vue nuxt svelte ember angular react node deno bun
+python perl rust go scala kotlin dart elixir clojure lua groovy cobol fortran matlab
+docker kubernetes terraform ansible puppet chef vagrant consul vault nomad packer
+linux ubuntu debian fedora redhat centos arch gentoo alpine windows macos android ios
+postgres postgresql mysql mariadb mongo mongodb redis sqlite oracle kafka spark flink airflow hadoop hive presto trino
+google apple microsoft amazon meta facebook instagram whatsapp twitter tiktok youtube netflix uber lyft airbnb
+openai anthropic mistral llama grok copilot perplexity deepseek cohere groq cerebras ollama codex cursor windsurf
+github gitlab bitbucket jira confluence slack notion figma asana trello linear zoom teams outlook gmail
+tesla toyota honda hyundai kia ford bmw audi mercedes tata mahindra maruti bajaj hero
+stripe razorpay paypal visa mastercard rupay amex
+flask fastapi pydantic numpy scipy keras tensorflow pytorch sklearn jupyter
+cargo clippy serde tokio axum hyper rayon tonic
+eslint prettier babel webpack rollup gulp grunt yarn npm pnpm
+sentry datadog grafana prometheus kibana logstash elastic splunk
+vercel netlify heroku render supabase firebase cloudflare
+pablo picasso
+nova echo iris ray max min sam dot sol leo

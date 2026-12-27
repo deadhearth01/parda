@@ -130,8 +130,24 @@ fn strict_mode_ml_failure_refuses() {
 }
 
 #[test]
-fn strict_mode_without_model_refuses() {
+fn a_model_that_is_not_installed_is_covered_by_the_built_in_detector() {
     let (_d, e) = engine_with(ml_config(Mode::Strict, 250), None);
+    let r = e
+        .redact("ask Meenakshi Sundaram, 98765 43210", "global")
+        .unwrap();
+    assert!(r.ml_skipped);
+    assert!(
+        !r.text.contains("Meenakshi") && !r.text.contains("98765"),
+        "{}",
+        r.text
+    );
+}
+
+#[test]
+fn strict_mode_without_any_name_detector_refuses() {
+    let mut c = ml_config(Mode::Strict, 250);
+    c.detect.names = false;
+    let (_d, e) = engine_with(c, None);
     assert!(matches!(
         e.redact("hello there", "global").unwrap_err(),
         EngineError::MlUnavailable(_)
@@ -252,7 +268,10 @@ fn surrogate_echo_in_input_gets_its_own_mapping() {
 
 #[test]
 fn reload_rules_changes_detection() {
-    let (_d, e) = engine();
+    // Only the dictionary: the built-in name detector finds him by itself.
+    let mut c = rules_only_config();
+    c.detect.names = false;
+    let (_d, e) = engine_with(c, None);
     assert_eq!(
         e.redact("Meet Zubin Wadia", "global").unwrap().text,
         "Meet Zubin Wadia"
@@ -362,6 +381,37 @@ fn default_style_is_tags_and_they_round_trip() {
         e.restore("Sent to [email_1].", "global"),
         "Sent to ravi.k@gmail.com."
     );
+}
+
+#[test]
+fn a_number_keeps_the_name_it_was_given() {
+    let mut c = parda_core::Config::default();
+    c.detect.model = "none".into();
+    let (_d, e) = engine_with(c, None);
+    for (text, tag) in [
+        ("hey my aadhar number is 123456789", "[AADHAAR_1]"),
+        ("my account number is 00123456789", "[ACCOUNT_1]"),
+        ("my passport number is 123456789", "[PASSPORT_1]"),
+        ("my number is 98765 43210", "[PHONE_1]"),
+        ("call me on 98765 43210", "[PHONE_1]"),
+    ] {
+        let r = e.redact(text, tag).unwrap();
+        assert!(r.text.ends_with(tag), "{text:?} → {:?}", r.text);
+    }
+}
+
+#[test]
+fn a_tag_never_carries_the_number_it_hides() {
+    let mut c = parda_core::Config::default();
+    c.detect.model = "none".into();
+    let (_d, e) = engine_with(c, None);
+    for n in 500..600 {
+        e.redact(&format!("cvv = {n}"), "global").unwrap();
+    }
+    // Its turn is number 101.
+    let r = e.redact("cvv = 101", "global").unwrap();
+    assert!(!r.text.contains("101"), "{}", r.text);
+    assert_eq!(e.restore(&r.text, "global"), "cvv = 101");
 }
 
 #[test]

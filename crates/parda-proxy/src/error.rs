@@ -15,6 +15,8 @@ pub(crate) fn error_response(
 ) -> Response {
     let body = if provider.is_anthropic() {
         json!({"type": "error", "error": {"type": kind, "message": message}})
+    } else if provider.is_gemini() {
+        json!({"error": {"code": status.as_u16(), "message": message, "status": kind}})
     } else {
         json!({"error": {"message": message, "type": kind, "code": kind, "param": null}})
     };

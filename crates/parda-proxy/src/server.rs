@@ -10,7 +10,7 @@ use anyhow::Context;
 use axum::Router;
 use axum::body::Body;
 use axum::extract::{ConnectInfo, Request, State};
-use axum::response::Response;
+use axum::response::{IntoResponse, Response};
 use bytes::Bytes;
 use futures::StreamExt;
 use http::header::{self, HeaderName};
@@ -21,12 +21,14 @@ use serde_json::Value;
 
 use crate::error::error_response;
 use crate::route::{Provider, route};
-use crate::route::{SUPPORTED, normalize_path, passthrough_listed};
+use crate::route::{
+    SUPPORTED, delegated_upstream, named_upstream, normalize_path, passthrough_listed,
+};
 use crate::sse::{Restorers, StreamRewriter};
 use crate::walk::{Unscanned, Visit, leaves, preserve_numbers};
 use crate::{
-    DEFAULT_SCOPE, ProxyEvent, ProxyState, anthropic, guard, legacy, openai_chat, openai_responses,
-    sse,
+    DEFAULT_SCOPE, ProxyEvent, ProxyState, anthropic, gemini, guard, legacy, openai_chat,
+    openai_responses, sse, texts,
 };
 use parda_wire::body::{self, BodyError};
 
@@ -109,7 +111,10 @@ fn request_walker(p: Provider) -> Option<Walker> {
         Provider::OpenAiCompletions => Some(legacy::walk_completions_request),
         Provider::OpenAiEmbeddings => Some(legacy::walk_embeddings_request),
         Provider::OpenAiConversations => Some(openai_responses::walk_conversation_request),
-        Provider::PassAnthropic | Provider::PassOpenAi => None,
+        Provider::OpenAiFim => Some(legacy::walk_completions_request),
+        Provider::OpenAiText => Some(texts::walk_request),
+        Provider::Gemini => Some(gemini::walk_request),
+        Provider::PassAnthropic | Provider::PassOpenAi | Provider::PassGemini => None,
     }
 }
 
@@ -158,6 +163,7 @@ fn forward_request_header(name: &HeaderName) -> bool {
             | "content-length"
             | "accept-encoding"
             | SCOPE_HEADER
+            | crate::DELEGATE_HEADER
     )
 }
 
@@ -270,7 +276,11 @@ fn restore_body(
         match provider {
             Provider::Anthropic => anthropic::walk_response(&mut v, &mut f),
             Provider::AnthropicComplete => legacy::walk_complete_response(&mut v, &mut f),
-            Provider::OpenAiChat => openai_chat::walk_response(&mut v, &mut f),
+            Provider::OpenAiChat | Provider::OpenAiFim => {
+                openai_chat::walk_response(&mut v, &mut f);
+            }
+            Provider::OpenAiText => texts::walk_response(&mut v, &mut f),
+            Provider::Gemini => gemini::walk_response(&mut v, &mut f),
             Provider::OpenAiResponses => openai_responses::walk_response(&mut v, &mut f),
             Provider::OpenAiCompletions => legacy::walk_completions_response(&mut v, &mut f),
             _ => {}
@@ -420,6 +430,41 @@ async fn handle(State(state): State<Arc<ProxyState>>, req: Request) -> Response 
     // Route (and forward) the path the way the upstream will read it, so
     // `/v1//messages` or `/v1/%6Dessages` cannot slip past the walkers.
     let path = normalize_path(parts.uri.path());
+    let delegated = parts
+        .headers
+        .get(crate::DELEGATE_HEADER)
+        .is_some_and(|t| t.as_bytes() == state.delegate_token().as_bytes());
+    let named = if delegated {
+        delegated_upstream(&path)
+    } else {
+        named_upstream(&cfg.upstreams, &path)
+    };
+    // Codex signed in with ChatGPT asks the same address, but its account
+    // lives behind chatgpt.com.
+    let named = named.or_else(|| {
+        (path == "/v1/responses" && parts.headers.contains_key("chatgpt-account-id")).then(|| {
+            let base = named_upstream(&cfg.upstreams, "/chatgpt").map(|(b, _)| b);
+            (base.unwrap_or_default(), "/responses".to_string())
+        })
+    });
+    let (named, path) = match named {
+        Some((base, rest)) => (Some(base), rest),
+        None => (None, path),
+    };
+    // Codex asks for a WebSocket first. Told at once that there is none, it
+    // sends the same request over HTTP, which is filtered.
+    if parts
+        .headers
+        .get(axum::http::header::UPGRADE)
+        .is_some_and(|u| u.as_bytes().eq_ignore_ascii_case(b"websocket"))
+        && guard::check(&parts.headers, &parts.uri, peer, &cfg, delegated).is_ok()
+    {
+        return (
+            StatusCode::UPGRADE_REQUIRED,
+            "parda: no WebSocket here; send the request over HTTP",
+        )
+            .into_response();
+    }
     let provider = route(&parts.method, &path, &parts.headers);
     let mut event = ProxyEvent {
         provider: provider.name(),
@@ -436,7 +481,7 @@ async fn handle(State(state): State<Arc<ProxyState>>, req: Request) -> Response 
         error: None,
     };
 
-    if let Err(msg) = guard::check(&parts.headers, &parts.uri, peer, &cfg) {
+    if let Err(msg) = guard::check(&parts.headers, &parts.uri, peer, &cfg, delegated) {
         let resp = error_response(provider, StatusCode::FORBIDDEN, "parda_forbidden", msg);
         return finish(&state, event, resp, Some("parda_forbidden".into()));
     }
@@ -562,8 +607,12 @@ async fn handle(State(state): State<Arc<ProxyState>>, req: Request) -> Response 
     let scope_usable = had_body || state.scope_known(&scope);
 
     // Forward.
-    let base = if provider.is_anthropic() {
+    let base = if let Some(named) = &named {
+        named
+    } else if provider.is_anthropic() {
         &cfg.anthropic_upstream
+    } else if provider.is_gemini() {
+        &cfg.gemini_upstream
     } else {
         &cfg.openai_upstream
     };
@@ -611,7 +660,11 @@ async fn handle(State(state): State<Arc<ProxyState>>, req: Request) -> Response 
         let rw: Box<dyn StreamRewriter> = match provider {
             Provider::Anthropic => Box::new(anthropic::AnthropicStream::new(restorers)),
             Provider::AnthropicComplete => Box::new(legacy::CompleteStream::new(restorers)),
-            Provider::OpenAiChat => Box::new(openai_chat::ChatStream::new(restorers)),
+            Provider::OpenAiChat | Provider::OpenAiFim => {
+                Box::new(openai_chat::ChatStream::new(restorers))
+            }
+            Provider::Gemini => Box::new(gemini::GeminiStream::new(restorers)),
+            Provider::OpenAiText => Box::new(texts::TextStream::new(restorers)),
             Provider::OpenAiCompletions => Box::new(legacy::CompletionsStream::new(restorers)),
             _ => Box::new(openai_responses::ResponsesStream::new(restorers)),
         };

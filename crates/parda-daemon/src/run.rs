@@ -11,14 +11,15 @@ use parda_clip::ClipHandle;
 use parda_core::{Config, MlDetector};
 use parda_detect::RulesFile;
 use parda_engine::{Engine, EngineError, EngineOptions};
-use parda_intercept::{EngineTransform, HostList, InterceptState, serve_with_shutdown};
+use parda_intercept::{AgentRoute, EngineTransform, HostList, InterceptState, serve_with_shutdown};
 use parda_ipc::{Event, Handler, Request, Response};
-use parda_ml::ExecutionProvider;
+use parda_ml::{ExecutionProvider, ModelManager};
 use serde_json::{Value, json};
 use tokio::sync::{broadcast, watch};
 use tokio::task::JoinHandle;
 
 use crate::events::{self, Activity, emit, intercept_notice, notify};
+use crate::network;
 use crate::paths::{Paths, load_config, load_rules, write_private};
 use crate::{ca_store, sysproxy};
 
@@ -73,6 +74,12 @@ pub fn load_model(paths: &Paths, config: &Config) -> (Option<Arc<dyn MlDetector>
     } else {
         m.to_string()
     };
+    // The model is optional: nothing is wrong when nobody asked for one.
+    if (m == "default" || m.is_empty()) && !ModelManager::new(&paths.models_dir()).is_installed(&id)
+    {
+        tracing::info!("no model installed; rules and built-in names run");
+        return (None, None);
+    }
     let ep: ExecutionProvider = config
         .detect
         .execution_provider
@@ -298,8 +305,12 @@ impl Daemon {
             *shared.proxy_addr.write().unwrap_or_else(|e| e.into_inner()) = Some(addr);
             write_private(&shared.paths.proxy_addr_file(), &addr.to_string())?;
             let (ptx, mut prx) = broadcast::channel(256);
-            let state =
-                parda_proxy::ProxyState::new(shared.engine.clone(), config.proxy.clone(), ptx)?;
+            let state = parda_proxy::ProxyState::with_client(
+                shared.engine.clone(),
+                config.proxy.clone(),
+                ptx,
+                network::client(parda_proxy::upstream_client_builder(), &config.network)?,
+            )?;
             *shared.proxy.write().unwrap_or_else(|e| e.into_inner()) = Some(state.clone());
             let events = shared.events.clone();
             let activity = shared.activity.clone();
@@ -620,6 +631,40 @@ impl Shared {
         }
     }
 
+    /// How the interception listener hands AI API calls to the agent proxy,
+    /// when that is running.
+    fn agent_route(&self) -> Option<AgentRoute> {
+        let addr = (*self.proxy_addr.read().unwrap_or_else(|e| e.into_inner()))?;
+        let proxy = self
+            .proxy
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()?;
+        let client = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .no_proxy()
+            .build()
+            .ok()?;
+        Some(AgentRoute {
+            url: Box::new(move |method, host, port, path_and_query| {
+                let path = path_and_query.split('?').next().unwrap_or("");
+                parda_proxy::filters(method, path).then(|| {
+                    let host = if port == 443 {
+                        host.to_string()
+                    } else {
+                        format!("{host}:{port}")
+                    };
+                    format!("http://{addr}/@{host}{path_and_query}")
+                })
+            }),
+            proof: (
+                http::HeaderName::from_static(parda_proxy::DELEGATE_HEADER),
+                http::HeaderValue::from_str(proxy.delegate_token()).ok()?,
+            ),
+            client,
+        })
+    }
+
     fn start_intercept(&self, config: &Config, rebind: bool) -> Result<InterceptRun, String> {
         if !ca_store::ca_exists(&self.paths) {
             return Err(NO_CA.into());
@@ -646,8 +691,17 @@ impl Shared {
         let transform = Arc::new(EngineTransform::new(self.engine.clone(), &config.intercept));
         let hosts = HostList::new(&config.intercept.hosts);
         let sites = hosts.entries().len();
-        let state = InterceptState::new(Arc::new(ca), hosts, transform.clone(), tx)
+        let mut state = InterceptState::new(Arc::new(ca), hosts, transform.clone(), tx)
             .map_err(|e| format!("intercept: {e:#}"))?;
+        state.agent = self.agent_route();
+        let build = parda_intercept::upstream_client_builder;
+        (|| {
+            state.upstream = network::client(build(), &config.network)?;
+            state.upstream_http1 = network::client(build().http1_only(), &config.network)?;
+            state.tunnel_via = network::tunnel(&config.network)?;
+            anyhow::Ok(())
+        })()
+        .map_err(|e| format!("intercept: {e:#}"))?;
         write_private(&self.paths.intercept_addr_file(), &addr.to_string())
             .map_err(|e| format!("intercept: cannot write intercept.addr: {e}"))?;
 
@@ -864,6 +918,7 @@ impl DaemonHandle {
         let old = self.config();
         let restart = old.proxy.listen != config.proxy.listen
             || old.proxy.enabled != config.proxy.enabled
+            || old.network != config.network
             || old.detect.model != config.detect.model
             || old.detect.execution_provider != config.detect.execution_provider
             || old.clipboard.enabled != config.clipboard.enabled
@@ -965,14 +1020,17 @@ impl DaemonHandle {
                 Response::ok(json!({"removed": removed}))
             }
             Request::ConfigGet => Response::ok(json!({"toml": self.config().to_toml_string()?})),
-            Request::ConfigSet { toml } => match Config::from_toml_str(&toml) {
+            Request::ConfigSet { toml } => match Config::from_toml_str(&toml)
+                .map_err(anyhow::Error::from)
+                .and_then(|c| network::check(&c).map(|()| c))
+            {
                 Ok(config) => {
                     let _serial = s.config_lock.lock().unwrap_or_else(|e| e.into_inner());
                     write_private(&s.paths.config_file(), &config.to_toml_string()?)?;
                     let restart = self.apply_config(config);
                     self.applied(restart)
                 }
-                Err(e) => Response::err("invalid_config", e.to_string()),
+                Err(e) => Response::err("invalid_config", format!("{e:#}")),
             },
             Request::Reload => {
                 let _serial = s.config_lock.lock().unwrap_or_else(|e| e.into_inner());

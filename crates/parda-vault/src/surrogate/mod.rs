@@ -80,13 +80,24 @@ impl SurrogateGen {
                 EntityKind::IndianVehicleReg | EntityKind::DrivingLicence => {
                     ids::keep_state_prefix(real, &mut rng)
                 }
-                EntityKind::VoterId | EntityKind::Passport => ids::shape(real, &mut rng),
+                EntityKind::VoterId
+                | EntityKind::Passport
+                | EntityKind::NationalId
+                | EntityKind::TaxId
+                | EntityKind::HealthId
+                | EntityKind::PersonalId
+                | EntityKind::DeviceId
+                | EntityKind::Username
+                | EntityKind::CryptoWallet => ids::shape(real, &mut rng),
                 EntityKind::UsSsn => ids::us_ssn(real, &mut rng),
                 EntityKind::UkNino => ids::uk_nino(real, &mut rng),
                 EntityKind::DateOfBirth => ids::date(real, &mut rng),
                 EntityKind::Secret => ids::secret(real, &mut rng),
                 EntityKind::Url => ids::url(real, &mut rng),
-                EntityKind::Address | EntityKind::Organization | EntityKind::Custom(_) => {
+                EntityKind::Address
+                | EntityKind::Organization
+                | EntityKind::Location
+                | EntityKind::Custom(_) => {
                     return token(kind, token_number(seed, attempt));
                 }
             };

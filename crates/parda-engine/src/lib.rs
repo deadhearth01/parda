@@ -19,6 +19,7 @@ mod engine;
 mod fragment;
 mod index;
 mod ml;
+mod rendered;
 mod resolve;
 mod restore;
 mod stream;

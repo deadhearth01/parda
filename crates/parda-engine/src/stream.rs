@@ -56,6 +56,7 @@ impl StreamRestorer {
         let Some(table) = self.inner.table(&self.scope) else {
             return self.emit_all_raw();
         };
+        let table = table.read();
         let mut cut = table.hold_start(&self.pending);
         let mut found = table.find(&self.pending, self.prev);
         if let Some(run) = &self.url_safe {
@@ -81,6 +82,7 @@ impl StreamRestorer {
         let Some(table) = self.inner.table(&self.scope) else {
             return self.emit_all_raw();
         };
+        let table = table.read();
         let out = match &mut self.url_safe {
             Some(run) => table.apply_url_safe(&self.pending, self.prev, run),
             None => table.apply(&self.pending, self.prev),

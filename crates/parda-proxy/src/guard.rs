@@ -7,12 +7,15 @@ use http::header::{HOST, ORIGIN};
 use http::{HeaderMap, Uri};
 use parda_core::ProxyConfig;
 
-/// `peer` is the TCP peer, when known (always, when served by [`crate::serve`]).
+/// `peer` is the TCP peer, when known (always, when served by
+/// [`crate::serve`]). A `delegated` request (parda's own interception
+/// listener, proven by its token) may carry the page's `Origin`.
 pub(crate) fn check(
     headers: &HeaderMap,
     uri: &Uri,
     peer: Option<SocketAddr>,
     cfg: &ProxyConfig,
+    delegated: bool,
 ) -> Result<(), &'static str> {
     if !cfg.allow_non_loopback {
         // The peer address cannot be forged the way a Host header can.
@@ -32,7 +35,7 @@ pub(crate) fn check(
             return Err("Host must be localhost or a loopback address (DNS-rebinding guard)");
         }
     }
-    if let Some(origin) = headers.get(ORIGIN) {
+    if let Some(origin) = headers.get(ORIGIN).filter(|_| !delegated) {
         let origin = origin.to_str().unwrap_or("");
         if !cfg.allowed_origins.iter().any(|a| a == origin) {
             return Err("requests from web pages (Origin header) are refused (CSRF guard)");
@@ -96,11 +99,11 @@ mod tests {
         let mut cfg = ProxyConfig::default();
         let mut h = HeaderMap::new();
         h.insert(HOST, "127.0.0.1:8787".parse().unwrap());
-        assert!(check(&h, &uri(), None, &cfg).is_ok());
+        assert!(check(&h, &uri(), None, &cfg, false).is_ok());
         h.insert(ORIGIN, "https://evil.example".parse().unwrap());
-        assert!(check(&h, &uri(), None, &cfg).is_err());
+        assert!(check(&h, &uri(), None, &cfg, false).is_err());
         cfg.allowed_origins.push("https://evil.example".into());
-        assert!(check(&h, &uri(), None, &cfg).is_ok());
+        assert!(check(&h, &uri(), None, &cfg, false).is_ok());
     }
 
     #[test]
@@ -110,10 +113,10 @@ mod tests {
         h.insert(HOST, "127.0.0.1:8787".parse().unwrap());
         let lan: SocketAddr = "192.168.1.20:5555".parse().unwrap();
         let local: SocketAddr = "127.0.0.1:5555".parse().unwrap();
-        assert!(check(&h, &uri(), Some(lan), &cfg).is_err());
-        assert!(check(&h, &uri(), Some(local), &cfg).is_ok());
+        assert!(check(&h, &uri(), Some(lan), &cfg, false).is_err());
+        assert!(check(&h, &uri(), Some(local), &cfg, false).is_ok());
         cfg.allow_non_loopback = true;
-        assert!(check(&h, &uri(), Some(lan), &cfg).is_ok());
+        assert!(check(&h, &uri(), Some(lan), &cfg, false).is_ok());
     }
 
     #[test]
@@ -124,8 +127,8 @@ mod tests {
         // A dual-stack listener reports IPv4 peers as ::ffff:a.b.c.d.
         let mapped_local: SocketAddr = "[::ffff:127.0.0.1]:5555".parse().unwrap();
         let mapped_lan: SocketAddr = "[::ffff:192.168.1.20]:5555".parse().unwrap();
-        assert!(check(&h, &uri(), Some(mapped_local), &cfg).is_ok());
-        assert!(check(&h, &uri(), Some(mapped_lan), &cfg).is_err());
+        assert!(check(&h, &uri(), Some(mapped_local), &cfg, false).is_ok());
+        assert!(check(&h, &uri(), Some(mapped_lan), &cfg, false).is_err());
         assert!(is_loopback_host("[::ffff:127.0.0.1]:8787"));
         assert!(is_loopback_host("::ffff:127.0.0.1"));
         assert!(!is_loopback_host("[::ffff:10.0.0.1]:8787"));
@@ -135,10 +138,10 @@ mod tests {
     fn missing_host_falls_back_to_the_authority_or_is_refused() {
         let cfg = ProxyConfig::default();
         let h = HeaderMap::new();
-        assert!(check(&h, &uri(), None, &cfg).is_err());
+        assert!(check(&h, &uri(), None, &cfg, false).is_err());
         let local = Uri::from_static("http://127.0.0.1:8787/v1/messages");
-        assert!(check(&h, &local, None, &cfg).is_ok());
+        assert!(check(&h, &local, None, &cfg, false).is_ok());
         let evil = Uri::from_static("http://attacker.example/v1/messages");
-        assert!(check(&h, &evil, None, &cfg).is_err());
+        assert!(check(&h, &evil, None, &cfg, false).is_err());
     }
 }

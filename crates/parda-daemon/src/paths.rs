@@ -129,19 +129,53 @@ pub fn write_private(path: &Path, contents: &str) -> io::Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    let tmp = path.with_extension("tmp");
-    std::fs::write(&tmp, contents)?;
+    // A name of its own: several programs may write the same file at once.
+    static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    name.push(format!(".{}-{n}.tmp", std::process::id()));
+    let tmp = path.with_file_name(name);
+    let mut open = std::fs::OpenOptions::new();
+    open.write(true).create(true).truncate(true);
     #[cfg(unix)]
     {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600))?;
+        // Never readable by others, not even while it is written.
+        use std::os::unix::fs::OpenOptionsExt;
+        open.mode(0o600);
     }
-    std::fs::rename(&tmp, path)
+    let done = open
+        .open(&tmp)
+        .and_then(|mut f| io::Write::write_all(&mut f, contents.as_bytes()))
+        .and_then(|()| std::fs::rename(&tmp, path));
+    if done.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    done
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn many_writers_of_one_file_do_not_collide() {
+        let dir = tempfile::tempdir().unwrap();
+        let f = dir.path().join("x.pem");
+        std::thread::scope(|s| {
+            for i in 0..8 {
+                let f = &f;
+                s.spawn(move || {
+                    for _ in 0..50 {
+                        write_private(f, &i.to_string().repeat(5000)).unwrap();
+                        let t = std::fs::read_to_string(f).unwrap();
+                        assert_eq!(t.len(), 5000);
+                        assert!(t.bytes().all(|b| b == t.as_bytes()[0]), "a mixed file");
+                    }
+                });
+            }
+        });
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
 
     #[test]
     fn under_home_layout_and_defaults() {

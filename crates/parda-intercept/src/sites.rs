@@ -36,6 +36,9 @@ pub(crate) enum Answers {
     },
     /// Only streamed answers to POST requests ([`Restore::Streamed`]).
     StreamedSends,
+    /// An API: every answer goes to the program that asked with its own
+    /// key, so all of them are restored, on subdomains too.
+    Api,
 }
 
 /// What parda restores in one answer.
@@ -71,7 +74,11 @@ pub(crate) static SITES: &[Site] = &[
             "*_proof*",
         ],
         answers: Answers::Listed {
-            send: &["/backend-api/conversation", "/backend-api/f/conversation"],
+            send: &[
+                "/backend-api/conversation",
+                "/backend-api/f/conversation",
+                "/backend-api/codex/responses",
+            ],
             history: &["/backend-api/conversation/*", "/backend-api/conversations"],
         },
     },
@@ -168,7 +175,111 @@ pub(crate) static SITES: &[Site] = &[
         skip_keys: &["queryName", "hash", "bot", "sdid", "extensions"],
         answers: Answers::StreamedSends,
     },
+    Site {
+        // Other chat sites: the generic identifier rules, streamed answers.
+        hosts: &[
+            "aistudio.google.com",
+            "alkalimakersuite-pa.clients6.google.com",
+            "notebooklm.google.com",
+            "copilot.cloud.microsoft",
+            "character.ai",
+            "neo.character.ai",
+            "beta.character.ai",
+            "pi.ai",
+            "you.com",
+            "chat.qwen.ai",
+            "kimi.com",
+            "www.kimi.com",
+            "chat.z.ai",
+            "duck.ai",
+            "lmarena.ai",
+            "t3.chat",
+            "chat.groq.com",
+            "manus.im",
+            "api.manus.im",
+            "genspark.ai",
+            "www.genspark.ai",
+            "phind.com",
+            "www.phind.com",
+            "venice.ai",
+            "outerface.venice.ai",
+            "v0.app",
+            "v0.dev",
+            "bolt.new",
+            "lovable.dev",
+            "api.lovable.dev",
+            "jasper.ai",
+            "app.jasper.ai",
+            "writesonic.com",
+            "app.writesonic.com",
+            "copy.ai",
+            "app.copy.ai",
+            "quillbot.com",
+            "chat.sarvam.ai",
+        ],
+        skip_keys: &["model", "model_id", "mode", "locale", "timezone"],
+        answers: Answers::StreamedSends,
+    },
+    Site {
+        hosts: API_HOSTS,
+        skip_keys: &["model", "stream", "tool_choice", "service_tier"],
+        answers: Answers::Api,
+    },
 ];
+
+/// Hosts that serve an AI API to programs.
+const API_HOSTS: &[&str] = &[
+    "api.openai.com",
+    "openai.azure.com",
+    "api.anthropic.com",
+    "generativelanguage.googleapis.com",
+    "cloudcode-pa.googleapis.com",
+    "githubcopilot.com",
+    "models.github.ai",
+    "models.inference.ai.azure.com",
+    "openrouter.ai",
+    "api.groq.com",
+    "api.mistral.ai",
+    "codestral.mistral.ai",
+    "api.deepseek.com",
+    "api.x.ai",
+    "api.together.xyz",
+    "api.fireworks.ai",
+    "api.perplexity.ai",
+    "api.cohere.com",
+    "api.cohere.ai",
+    "api.cerebras.ai",
+    "api.sambanova.ai",
+    "api.moonshot.ai",
+    "api.z.ai",
+    "api.sarvam.ai",
+    "integrate.api.nvidia.com",
+    "router.huggingface.co",
+    "dashscope-intl.aliyuncs.com",
+    "ai-gateway.vercel.sh",
+];
+
+/// Is `host` (or a parent of it) an AI API, or `path` the API of a tool on
+/// a chat site (Codex signed in with ChatGPT)?
+pub(crate) fn is_api(host: &str, path: &str) -> bool {
+    api_host(host)
+        || exact_site(host).is_some_and(|s| s.hosts.contains(&"chatgpt.com"))
+            && segments(path).is_some_and(|s| matches("/backend-api/codex/responses", &s))
+}
+
+fn api_host(host: &str) -> bool {
+    let host = normalize(host);
+    API_HOSTS
+        .iter()
+        .any(|h| host == *h || host.strip_suffix(h).is_some_and(|rest| rest.ends_with('.')))
+}
+
+/// May the text messages a WebSocket on `host` sends get real values back?
+/// Such a stream answers the user's own messages; only hosts a site names
+/// exactly qualify, as for streamed answers.
+pub(crate) fn restores_messages(host: &str, _path: &str) -> bool {
+    exact_site(host).is_some_and(|s| !matches!(s.answers, Answers::Listed { .. }))
+}
 
 /// What to restore in the answer to `method path` on `host`. Only a host a
 /// site names exactly gets anything back (a subdomain it does not name, or
@@ -176,10 +287,14 @@ pub(crate) static SITES: &[Site] = &[
 /// endpoints restores only those; the other sites only streamed answers to
 /// POST requests.
 pub(crate) fn restore_rule(host: &str, method: &http::Method, path: &str) -> Restore {
+    if api_host(host) {
+        return Restore::Answer;
+    }
     let Some(site) = exact_site(host) else {
         return Restore::Never;
     };
     match &site.answers {
+        Answers::Api => Restore::Answer,
         Answers::StreamedSends if *method == http::Method::POST => Restore::Streamed,
         Answers::StreamedSends => Restore::Never,
         Answers::Listed { send, history } => {
@@ -394,7 +509,7 @@ mod tests {
         for host in [
             "x.meta.ai",
             "x.www.meta.ai",
-            "api.perplexity.ai",
+            "x.perplexity.ai",
             "x.chat.deepseek.com",
             "deepseek.com",
             "x.claude.ai",

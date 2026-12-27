@@ -8,7 +8,7 @@ pub fn run(json: bool) -> anyhow::Result<()> {
         if json {
             println!("{{\"running\": false}}");
         } else {
-            println!("daemon: not running (start with `parda daemon` or `parda service install`)");
+            println!("daemon: not running (start it with `parda start`)");
         }
         return Ok(());
     };
@@ -137,6 +137,61 @@ fn intercept_line(i: &serde_json::Value) -> Option<String> {
             ),
         },
     )
+}
+
+/// `parda logs`: the last lines of the newest log file, and what follows.
+pub fn logs(follow: bool, lines: usize) -> anyhow::Result<()> {
+    use std::io::{Read, Seek, SeekFrom, Write};
+    let dir = paths()?.log_dir;
+    let newest = || {
+        std::fs::read_dir(&dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|e| {
+                // `parda.2026-12-27.log`
+                let n = e.file_name();
+                let n = n.to_string_lossy();
+                n.starts_with("parda.") && n.contains("log")
+            })
+            .max_by_key(|e| e.file_name())
+            .map(|e| e.path())
+    };
+    let Some(mut file) = newest() else {
+        println!("no log yet in {}", dir.display());
+        return Ok(());
+    };
+    let text = String::from_utf8_lossy(&std::fs::read(&file)?).into_owned();
+    let all: Vec<&str> = text.lines().collect();
+    for l in &all[all.len().saturating_sub(lines)..] {
+        println!("{l}");
+    }
+    let mut at = text.len() as u64;
+    if !follow {
+        return Ok(());
+    }
+    loop {
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        // A new day starts a new file.
+        if let Some(n) = newest()
+            && n != file
+        {
+            file = n;
+            at = 0;
+        }
+        let mut f = std::fs::File::open(&file)?;
+        if f.metadata()?.len() < at {
+            at = 0;
+        }
+        f.seek(SeekFrom::Start(at))?;
+        let mut new = Vec::new();
+        f.read_to_end(&mut new)?;
+        at += new.len() as u64;
+        let mut out = std::io::stdout().lock();
+        if out.write_all(&new).and_then(|()| out.flush()).is_err() {
+            return Ok(()); // the reader of a pipe went away
+        }
+    }
 }
 
 pub fn stop() -> anyhow::Result<()> {

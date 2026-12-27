@@ -49,9 +49,103 @@ pub fn is_trusted(r: &mut dyn Runner, platform: Platform, pem: &Path) -> bool {
             r.run("certutil", &["-user", "-verifystore", "Root", &fp])
                 .is_ok()
         }),
-        Platform::Linux => false,
+        Platform::Linux => nss_trusted(r, &home_dir(), pem),
     }
 }
+
+/// In Chrome's database, and in every Firefox profile there is.
+fn nss_trusted(r: &mut dyn Runner, home: &Path, pem: &Path) -> bool {
+    nss_databases(home).iter().all(|db| nss_has(r, db, pem))
+}
+
+fn home_dir() -> PathBuf {
+    directories::BaseDirs::new()
+        .map(|b| b.home_dir().to_path_buf())
+        .unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()))
+}
+
+/// The certificate databases browsers read on Linux: one shared by Chrome,
+/// Chromium, Edge and Brave (first, whether it exists or not), one per
+/// Firefox profile, and those of their Snap and Flatpak versions.
+pub fn nss_databases(home: &Path) -> Vec<PathBuf> {
+    let mut v = vec![home.join(".pki/nssdb")];
+    for d in [
+        "snap/chromium/current/.pki/nssdb",
+        "snap/brave/current/.pki/nssdb",
+        ".var/app/com.google.Chrome/.pki/nssdb",
+        ".var/app/org.chromium.Chromium/.pki/nssdb",
+    ] {
+        if home.join(d).is_dir() {
+            v.push(home.join(d));
+        }
+    }
+    for d in [
+        ".mozilla/firefox",
+        "snap/firefox/common/.mozilla/firefox",
+        ".var/app/org.mozilla.firefox/.mozilla/firefox",
+    ] {
+        let Ok(profiles) = std::fs::read_dir(home.join(d)) else {
+            continue;
+        };
+        for p in profiles.flatten().map(|e| e.path()) {
+            if p.join("cert9.db").is_file() {
+                v.push(p);
+            }
+        }
+    }
+    v
+}
+
+fn nss_arg(db: &Path) -> String {
+    format!("sql:{}", db.display())
+}
+
+/// The name parda's certificate has in an NSS database: it holds the
+/// fingerprint, so an older parda certificate is never taken for this one.
+fn nss_name(pem: &Path) -> anyhow::Result<String> {
+    Ok(format!("parda local CA {}", &fingerprint(pem)?[..12]))
+}
+
+fn nss_has(r: &mut dyn Runner, db: &Path, pem: &Path) -> bool {
+    db.is_dir()
+        && nss_name(pem).is_ok_and(|n| {
+            r.run("certutil", &["-d", &nss_arg(db), "-L", "-n", &n])
+                .is_ok()
+        })
+}
+
+fn nss_install(r: &mut dyn Runner, home: &Path, pem: &Path) -> anyhow::Result<()> {
+    let name = nss_name(pem)?;
+    let pem_s = pem.to_string_lossy();
+    for db in nss_databases(home) {
+        let arg = nss_arg(&db);
+        if !db.join("cert9.db").is_file() {
+            std::fs::create_dir_all(&db)?;
+            r.run("certutil", &["-d", &arg, "-N", "--empty-password"])
+                .context(NSS_TOOLS)?;
+        }
+        r.run(
+            "certutil",
+            &["-d", &arg, "-A", "-t", "C,,", "-n", &name, "-i", &pem_s],
+        )
+        .context(NSS_TOOLS)?;
+    }
+    Ok(())
+}
+
+fn nss_uninstall(r: &mut dyn Runner, home: &Path, pem: &Path) -> anyhow::Result<()> {
+    let name = nss_name(pem)?;
+    for db in nss_databases(home) {
+        if nss_has(r, &db, pem) {
+            r.run("certutil", &["-d", &nss_arg(&db), "-D", "-n", &name])?;
+        }
+    }
+    Ok(())
+}
+
+const NSS_TOOLS: &str = "browsers on Linux keep their own certificates; parda adds its one with \
+`certutil` (Debian/Ubuntu: sudo apt install libnss3-tools, Fedora: sudo dnf install nss-tools, \
+Arch: sudo pacman -S nss)";
 
 /// Ask the OS to trust the certificate at `pem` for the current user.
 pub fn install(r: &mut dyn Runner, platform: Platform, pem: &Path) -> anyhow::Result<()> {
@@ -74,12 +168,9 @@ pub fn install(r: &mut dyn Runner, platform: Platform, pem: &Path) -> anyhow::Re
         Platform::Windows => {
             r.run("certutil", &["-user", "-addstore", "Root", &pem_s])?;
         }
-        Platform::Linux => anyhow::bail!(
-            "Linux has no per-user trust store every app reads. Add the certificate to the system store:\n  \
-             Debian/Ubuntu: sudo cp '{pem_s}' /usr/local/share/ca-certificates/parda.crt && sudo update-ca-certificates\n  \
-             Fedora/RHEL:   sudo cp '{pem_s}' /etc/pki/ca-trust/source/anchors/parda.pem && sudo update-ca-trust\n\
-             and import it in Firefox/Chromium certificate settings."
-        ),
+        // Per user and without root: the browsers' own databases. Programs
+        // started with `parda run` get the certificate from there.
+        Platform::Linux => nss_install(r, &home_dir(), pem)?,
     }
     Ok(())
 }
@@ -106,11 +197,7 @@ pub fn uninstall(r: &mut dyn Runner, platform: Platform, pem: &Path) -> anyhow::
             let fp = fingerprint(pem)?;
             r.run("certutil", &["-user", "-delstore", "Root", &fp])?;
         }
-        Platform::Linux => anyhow::bail!(
-            "remove parda's certificate from the system store: Debian/Ubuntu: \
-             sudo rm /usr/local/share/ca-certificates/parda.crt && sudo update-ca-certificates --fresh; \
-             Fedora/RHEL: sudo rm /etc/pki/ca-trust/source/anchors/parda.pem && sudo update-ca-trust"
-        ),
+        Platform::Linux => nss_uninstall(r, &home_dir(), pem)?,
     }
     Ok(())
 }
@@ -173,14 +260,72 @@ mod tests {
     }
 
     #[test]
-    fn linux_explains_instead_of_guessing() {
-        let (_d, p, _) = pem();
+    fn linux_adds_it_to_every_browser_database() {
+        let (_d, p, fp) = pem();
+        let home = tempfile::tempdir().unwrap();
+        let h = home.path();
+        let fox = h.join(".mozilla/firefox").join("abc.default");
+        std::fs::create_dir_all(&fox).unwrap();
+        std::fs::write(fox.join("cert9.db"), "").unwrap();
+        std::fs::create_dir_all(h.join(".mozilla/firefox/no-profile")).unwrap();
+        let name = format!("parda local CA {}", &fp[..12]);
         let mut r = Rec::default();
-        let e = install(&mut r, Platform::Linux, &p).unwrap_err();
-        assert!(
-            e.to_string().contains("update-ca-certificates")
-                && e.to_string().contains("update-ca-trust")
+        nss_install(&mut r, h, &p).unwrap();
+        let chrome = format!("sql:{}", h.join(".pki/nssdb").display());
+        let firefox = format!("sql:{}", fox.display());
+        assert_eq!(
+            r.0,
+            [
+                format!("certutil -d {chrome} -N --empty-password"),
+                format!(
+                    "certutil -d {chrome} -A -t C,, -n {name} -i {}",
+                    p.display()
+                ),
+                format!(
+                    "certutil -d {firefox} -A -t C,, -n {name} -i {}",
+                    p.display()
+                ),
+            ]
         );
-        assert!(r.0.is_empty());
+        r.0.clear();
+        nss_uninstall(&mut r, h, &p).unwrap();
+        assert_eq!(r.0.iter().filter(|c| c.contains(" -D -n ")).count(), 2);
+    }
+
+    /// With the real tool, where it is installed.
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn linux_round_trip_with_the_real_certutil() {
+        use crate::system::SystemRunner;
+        let have = std::process::Command::new("certutil").arg("-H").output();
+        if have.is_err() {
+            eprintln!("certutil is not installed");
+            return;
+        }
+        let (_d, p, _) = pem();
+        let (_d2, other, _) = pem();
+        let home = tempfile::tempdir().unwrap();
+        let mut r = SystemRunner;
+        assert!(!nss_trusted(&mut r, home.path(), &p));
+        nss_install(&mut r, home.path(), &p).unwrap();
+        nss_install(&mut r, home.path(), &p).unwrap();
+        assert!(nss_trusted(&mut r, home.path(), &p));
+        assert!(!nss_trusted(&mut r, home.path(), &other));
+        nss_uninstall(&mut r, home.path(), &p).unwrap();
+        assert!(!nss_trusted(&mut r, home.path(), &p));
+    }
+
+    #[test]
+    fn linux_without_certutil_says_what_to_install() {
+        struct Missing;
+        impl Runner for Missing {
+            fn run(&mut self, _: &str, _: &[&str]) -> anyhow::Result<String> {
+                anyhow::bail!("not found")
+            }
+        }
+        let (_d, p, _) = pem();
+        let home = tempfile::tempdir().unwrap();
+        let e = nss_install(&mut Missing, home.path(), &p).unwrap_err();
+        assert!(e.to_string().contains("libnss3-tools"), "{e}");
     }
 }

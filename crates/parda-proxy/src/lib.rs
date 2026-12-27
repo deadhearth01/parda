@@ -8,11 +8,13 @@
 //! ```
 //!
 //! Point clients at it with `ANTHROPIC_BASE_URL=http://127.0.0.1:8787` or
-//! `OPENAI_BASE_URL=http://127.0.0.1:8787/v1`. Credentials pass through
+//! `OPENAI_BASE_URL=http://127.0.0.1:8787/v1`, or at any other service by
+//! name: `http://127.0.0.1:8787/openrouter/v1`. Credentials pass through
 //! untouched and are never stored.
 
 mod anthropic;
 mod error;
+mod gemini;
 mod guard;
 mod legacy;
 mod openai_chat;
@@ -20,6 +22,7 @@ mod openai_responses;
 mod route;
 mod server;
 mod sse;
+mod texts;
 mod walk;
 
 use std::collections::{BTreeMap, HashSet};
@@ -60,6 +63,18 @@ pub struct ProxyEvent {
     pub error: Option<String>,
 }
 
+/// Set by parda's interception listener on requests it hands to this proxy
+/// (an IDE extension calling an AI API directly). With the right token such
+/// a request may name any host as `/@host/path`, and may carry the browser's
+/// `Origin`: the listener has already checked where it was going.
+pub const DELEGATE_HEADER: &str = "x-parda-delegated";
+
+/// Does the proxy know how to filter `method path`? (`path` without the
+/// query.)
+pub fn filters(method: &http::Method, path: &str) -> bool {
+    route::route(method, &normalize_path(path), &http::HeaderMap::new()).rewrites()
+}
+
 /// Distinct vault scopes (`x-parda-scope`) one proxy accepts, the default
 /// scope included: each one keeps an in-memory restore index for the life
 /// of the daemon.
@@ -69,12 +84,30 @@ pub const MAX_SCOPES: usize = 256;
 /// always admitted, so the cap can never lock out the default.
 pub const DEFAULT_SCOPE: &str = "global";
 
+/// The builder for the client that talks to the AI services.
+pub fn upstream_client_builder() -> reqwest::ClientBuilder {
+    reqwest::Client::builder()
+        // Redirects go back to the client untouched: following them here
+        // would re-send the request (and its API key headers) to wherever
+        // the redirect points.
+        .redirect(reqwest::redirect::Policy::none())
+        // Never what the environment says: HTTPS_PROXY may even point at
+        // parda itself. `network.proxy` is added by the daemon.
+        .no_proxy()
+        .connect_timeout(Duration::from_secs(30))
+        .pool_idle_timeout(Duration::from_secs(90))
+        .user_agent(concat!("parda/", env!("CARGO_PKG_VERSION")))
+}
+
 pub struct ProxyState {
     pub engine: Engine,
     cfg: RwLock<Arc<ProxyConfig>>,
     scopes: Mutex<HashSet<String>>,
     pub events: broadcast::Sender<ProxyEvent>,
     pub http: reqwest::Client,
+    /// Proves that a request comes from parda's own interception listener
+    /// ([`DELEGATE_HEADER`]). New for every daemon run.
+    delegate: String,
 }
 
 impl ProxyState {
@@ -84,25 +117,35 @@ impl ProxyState {
         cfg: ProxyConfig,
         events: broadcast::Sender<ProxyEvent>,
     ) -> anyhow::Result<Arc<Self>> {
-        let http = reqwest::Client::builder()
-            // Redirects go back to the client untouched: following them here
-            // would re-send the request (and its API key headers) to wherever
-            // the redirect points.
-            .redirect(reqwest::redirect::Policy::none())
-            // Never route upstream traffic through another proxy (HTTPS_PROXY
-            // may even point at parda itself).
-            .no_proxy()
-            .connect_timeout(Duration::from_secs(30))
-            .pool_idle_timeout(Duration::from_secs(90))
-            .user_agent(concat!("parda/", env!("CARGO_PKG_VERSION")))
-            .build()?;
+        Self::with_client(engine, cfg, events, upstream_client_builder().build()?)
+    }
+
+    /// State with the given upstream client, made from
+    /// [`upstream_client_builder`].
+    pub fn with_client(
+        engine: Engine,
+        cfg: ProxyConfig,
+        events: broadcast::Sender<ProxyEvent>,
+        http: reqwest::Client,
+    ) -> anyhow::Result<Arc<Self>> {
         Ok(Arc::new(ProxyState {
             engine,
             cfg: RwLock::new(Arc::new(cfg)),
             scopes: Mutex::new(HashSet::from([DEFAULT_SCOPE.to_string()])),
             events,
             http,
+            delegate: {
+                use rand::RngCore;
+                let mut b = [0u8; 24];
+                rand::rngs::OsRng.fill_bytes(&mut b);
+                b.iter().map(|b| format!("{b:02x}")).collect()
+            },
         }))
+    }
+
+    /// The value [`DELEGATE_HEADER`] must have.
+    pub fn delegate_token(&self) -> &str {
+        &self.delegate
     }
 
     /// The settings in force; each request uses one snapshot.

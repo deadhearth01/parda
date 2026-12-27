@@ -190,16 +190,11 @@ pub fn warnings(st: &Value) -> Vec<(String, Level)> {
             }
         }
     }
-    match (st["model"].as_str(), st["model_error"].as_str()) {
-        (None, Some(e)) => w.push((
-            format!("name model unavailable — {e} (format rules still run)"),
+    if let (None, Some(e)) = (st["model"].as_str(), st["model_error"].as_str()) {
+        w.push((
+            format!("optional model unavailable — {e} (rules and names still run)"),
             Level::Warn,
-        )),
-        (None, None) if st["model_configured"].as_str().is_some_and(|m| m != "none") => w.push((
-            "name model not loaded — only format rules run".into(),
-            Level::Warn,
-        )),
-        _ => {}
+        ));
     }
     w
 }
@@ -279,7 +274,7 @@ fn status_lines(app: &App) -> Vec<Line<'static>> {
     let model = match (st["model"].as_str(), st["model_error"].as_str()) {
         (Some(m), _) => m.to_string(),
         (None, Some(e)) => format!("NOT LOADED — {e}"),
-        _ => "none (rules only)".into(),
+        _ => "none (rules and names)".into(),
     };
     let ml_calls = num(&stats["ml_calls"]);
     let ml_avg = if ml_calls > 0 {

@@ -187,7 +187,7 @@ fn status_bar(app: &App, f: &mut Frame, area: Rect) {
                 (None, Some(_)) => {
                     Span::styled("model NOT LOADED", Style::default().fg(Color::Yellow))
                 }
-                _ => Span::styled("rules only", dim()),
+                _ => Span::styled("rules + names", dim()),
             },
         ]);
         if let Some(m) = st["mode"].as_str() {

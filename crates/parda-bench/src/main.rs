@@ -79,6 +79,13 @@ enum Cmd {
         /// Append every received request body to this file.
         #[arg(long)]
         log: Option<PathBuf>,
+        /// Also be an HTTP proxy on this port whose every HTTPS site is the
+        /// mock (for programs that call the real addresses).
+        #[arg(long, requires = "ca_out")]
+        proxy_port: Option<u16>,
+        /// Where to write the certificate authority of those sites.
+        #[arg(long)]
+        ca_out: Option<PathBuf>,
     },
 }
 
@@ -355,9 +362,14 @@ fn main() -> anyhow::Result<()> {
             );
             write_json(out, &report)
         }
-        Cmd::MockUpstream { port, log } => {
+        Cmd::MockUpstream {
+            port,
+            log,
+            proxy_port,
+            ca_out,
+        } => {
             let rt = tokio::runtime::Runtime::new()?;
-            rt.block_on(mock::serve(port, log))
+            rt.block_on(mock::serve(port, log, proxy_port.zip(ca_out)))
         }
     }
 }

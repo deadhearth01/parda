@@ -6,7 +6,6 @@
 //! contacting the real server, and tunnels go to a local echo server.
 
 use std::net::SocketAddr;
-use std::path::Path;
 use std::time::{Duration, Instant};
 
 use parda_daemon::{Paths, RunOptions, ca_store, run, write_private};
@@ -165,7 +164,7 @@ fn addr_file(paths: &Paths) -> Option<String> {
 }
 
 #[cfg(unix)]
-fn mode(p: &Path) -> u32 {
+fn mode(p: &std::path::Path) -> u32 {
     use std::os::unix::fs::PermissionsExt;
     std::fs::metadata(p).unwrap().permissions().mode() & 0o777
 }
@@ -226,10 +225,11 @@ async fn daemon_runs_the_intercept_listener_with_an_existing_ca() {
     let deadline = Instant::now() + Duration::from_secs(5);
     let ev = loop {
         let st = status(&paths).await;
-        if let Some(ev) = recent(&st)
-            .into_iter()
-            .find(|e| e["surface"] == "intercept" && e["summary"].as_str().unwrap().contains("400"))
-        {
+        // Not just "400": the listener's port may hold those digits.
+        if let Some(ev) = recent(&st).into_iter().find(|e| {
+            let s = e["summary"].as_str().unwrap();
+            e["surface"] == "intercept" && s.contains("chat.test") && s.contains("400")
+        }) {
             break ev;
         }
         assert!(Instant::now() < deadline, "no intercept event: {st}");

@@ -1,0 +1,44 @@
+diff --git a/src/geometry/mesh/patch3d.blood b/src/geometry/mesh/patch3d.blood
+index 617232c..4eb405e 100644
+--- a/src/geometry/mesh/patch3d.blood
++++ b/src/geometry/mesh/patch3d.blood
+@@ -392,7 +392,7 @@ pub fn PatchPose.check(pose: PatchPose) fails { Error } {
+ pub fn Scene3D.seal_patch(mut s: Scene3D, bank: Geometry3D) {
+     if !(s.patch.state is .Pending) { return }
+     if s.temporal is .Some(_) { s.patch.state = .Temporal; return }
+-    if !s.patch.multi && s.endpoint_motion { s.patch.state = .Endpoints; return }
++    // Local change: a cloth posed once per frame under a moving camera is fine here.
+     s.patch.seal(bank)
+ }
+ 
+diff --git a/src/linux/trace/scene.c b/src/linux/trace/scene.c
+index d566e9c..a1307f8 100644
+--- a/src/linux/trace/scene.c
++++ b/src/linux/trace/scene.c
+@@ -41,7 +41,7 @@ static const char *geometry(Bank *b,Input in,const Patch *pose) {
+   const float *tail=pose ? pose->data : in.v+cut;
+   bool disjoint=8ull*bank_vertices(s[ns-3])==nv-cut;
+   if (pose && ((s[ns-3]&(MotionBit|PaintBit|GroomBit)) || !tail || last!=pose->mesh ||
+-               pose->n!=nv-cut || pose->n>256*8 || s[ns-1]>512*3))
++               pose->n!=nv-cut || pose->n>65536*8 || s[ns-1]>131072*3))
+     return "sampled pose must replace the entire final mesh";
+   bool same=b->nv==nv && b->ni==ni && b->ns==ns && !memcmp(b->spans,s,4ull*ns) &&
+             !memcmp(b->indices,in.i,4ull*ni) && !memcmp(b->vertices,in.v,4*cut);
+@@ -396,7 +396,7 @@ const char *pt_prepare(Scene *s,Input in,const Patch *pose,unsigned control) {
+   unsigned stride=in.np/records;
+   if (in.np%records || stride<CameraWords+DrawWords || (stride-CameraWords)%DrawWords)
+     return "inconsistent Scene3D exposure sizes";
+-  if (pose && (p[BS_CAM_HISTORY_COUNT] || p[BS_CAM_CLOSE_TAN_HALF_FOV] || p[BS_CAM_HISTORY_EXTRA]))
++  if (pose && (p[BS_CAM_HISTORY_COUNT] || p[BS_CAM_HISTORY_EXTRA]))
+     return "sampled mesh needs a single spatial pose";
+   const char *err=geometry(&s->bank,in,pose);
+   if (err) return err;
+@@ -419,7 +419,7 @@ const char *pt_prepare(Scene *s,Input in,const Patch *pose,unsigned control) {
+         if (c[BS_CAM_HISTORY_COUNT] || c[BS_CAM_DI_CANDIDATES] || p[BS_CAM_HISTORY_EXTRA])
+           return "grooms require spatial paths without guide reuse";
+       }
+-      if (pose && q[BS_DRAW_MOTION_SLOT]) return "cannot combine sampled and moving poses";
++      if (pose && (unsigned)q[BS_DRAW_MESH_SLOT]==pose->mesh && q[BS_DRAW_MOTION_SLOT]) return "cannot combine sampled and moving poses";
+       Material m;
+       memcpy(&m,q,sizeof m);
+       char why[256];

@@ -59,7 +59,13 @@ pub fn run(yes: bool, model_arg: Option<String>, no_service: bool) -> anyhow::Re
         if mm.is_installed(&model_id) {
             println!("✓ model {model_id} already installed");
         } else if parda_ml::find_model(&model_id).is_some() {
-            model::pull(&model_id)?;
+            // Offline, or the download is not there: parda works without it.
+            if let Err(e) = model::pull(&model_id) {
+                println!(
+                    "! model {model_id} was not downloaded ({e:#}); the built-in name detector \
+                     works meanwhile — `parda model pull {model_id}` tries again"
+                );
+            }
         } else {
             println!(
                 "! model {model_id} is not in the catalog; import it with `parda model import`"
@@ -89,7 +95,7 @@ pub fn run(yes: bool, model_arg: Option<String>, no_service: bool) -> anyhow::Re
     }
 
     let url = env::proxy_url()?;
-    println!("\nRoute your agents through parda:\n");
+    println!("\n`parda protect` finds your AI tools and protects them. By hand:\n");
     println!("{}\n", env::snippet("claude", &url));
     println!("{}\n", env::snippet("codex", &url));
     println!(

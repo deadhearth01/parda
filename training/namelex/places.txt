@@ -1,0 +1,25 @@
+# Cities, states and countries that name lists also contain.
+india pakistan china japan france germany spain italy england scotland ireland wales america canada australia brazil mexico
+russia korea turkey israel egypt iran iraq nepal bhutan bangladesh singapore malaysia indonesia thailand vietnam jordan georgia
+mumbai pune delhi bengaluru bangalore chennai hyderabad kolkata jaipur lucknow kochi indore surat nagpur bhopal patna guwahati
+goa mysuru mysore agra kanpur varanasi noida gurgaon gurugram faridabad ghaziabad ludhiana amritsar chandigarh shimla dehradun
+ranchi raipur bhubaneswar cuttack visakhapatnam vijayawada coimbatore madurai trichy salem erode tiruppur vellore thane nashik
+aurangabad solapur kolhapur vadodara rajkot ahmedabad gandhinagar udaipur jodhpur kota ajmer bikaner allahabad prayagraj
+kerala punjab haryana bihar odisha assam gujarat maharashtra rajasthan karnataka telangana andhra tamilnadu jharkhand
+chhattisgarh uttarakhand himachal manipur meghalaya mizoram nagaland tripura sikkim kashmir ladakh gangtok shillong
+powai bandra andheri borivali dadar kurla worli colaba juhu malad goregaon koramangala indiranagar whitefield jayanagar
+london paris berlin madrid rome vienna prague dublin lisbon zurich geneva oslo stockholm copenhagen helsinki warsaw budapest
+york boston austin dallas houston chicago denver seattle portland phoenix detroit atlanta miami orlando tampa charlotte
+nashville memphis cleveland columbus cincinnati pittsburgh philadelphia washington lincoln madison jackson jacksonville
+arlington lexington raleigh richmond savannah augusta tokyo osaka kyoto seoul busan beijing shanghai shenzhen
+dubai sydney melbourne perth brisbane adelaide auckland wellington toronto vancouver montreal ottawa calgary
+nairobi lagos accra cairo johannesburg pretoria durban
+florida texas california nevada arizona colorado virginia carolina dakota montana indiana iowa illinois ohio oregon utah
+kansas missouri tennessee kentucky alabama mississippi louisiana arkansas oklahoma nebraska wyoming idaho alaska hawaii
+maine vermont delaware maryland pennsylvania jersey hampshire massachusetts connecticut michigan wisconsin minnesota
+europe asia africa antarctica
+puri howrah malda siliguri asansol dhanbad jamshedpur bokaro gaya muzaffarpur gorakhpur bareilly moradabad aligarh meerut saharanpur
+jhansi gwalior ujjain jabalpur bilaspur durg warangal guntur nellore tirupati kurnool hubli belgaum belagavi mangaluru mangalore udupi
+thrissur kollam kottayam alappuzha kannur kozhikode palakkad thiruvananthapuram trivandrum puducherry pondicherry
+panaji margao vasco satara sangli latur akola amravati jalgaon dhule bhiwandi panvel vasai virar kalyan dombivli
+tenerife ibiza corsica sicily tuscany provence normandy brittany bavaria saxony silesia

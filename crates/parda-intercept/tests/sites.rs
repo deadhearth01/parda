@@ -537,10 +537,10 @@ async fn multipart_files_are_unscanned_and_blockable() {
     assert!(up2.seen().is_empty());
 }
 
-/// A WebSocket's frames are never read, so `unscanned = "block"` refuses the
-/// upgrade before anything reaches the site.
+/// An upgraded protocol parda cannot read: `unscanned = "block"` refuses it
+/// before anything reaches the site. (WebSocket messages are read.)
 #[tokio::test]
-async fn websocket_upgrades_are_refused_when_unscanned_is_block() {
+async fn unreadable_upgrades_are_refused_when_unscanned_is_block() {
     let up = start_upstream(site()).await;
     let mut parda = start_parda(&up, |c| c.intercept.unscanned = UnscannedMedia::Block, None).await;
     let res = parda
@@ -551,9 +551,7 @@ async fn websocket_upgrades_are_refused_when_unscanned_is_block() {
         ))
         .version(http::Version::HTTP_11)
         .header("connection", "upgrade")
-        .header("upgrade", "websocket")
-        .header("sec-websocket-version", "13")
-        .header("sec-websocket-key", "dGhlIHNhbXBsZSBub25jZQ==")
+        .header("upgrade", "other-protocol")
         .send()
         .await
         .unwrap();

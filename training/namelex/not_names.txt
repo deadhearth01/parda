@@ -1,0 +1,32 @@
+# Words that name lists contain but that are never a person on their own.
+# (Checked by hand; a word that is a plausible name does not belong here.)
+the and for you your our his her its this that these those with from into have has had was were are is am be been
+not but all any can would could should may might must shall do does did done
+about after again also because before being between both down during each few further here how if in just more most
+no nor now of off on once only or other out over own same so some such than then there they to too under until up very
+we what when where which while who whom why yes hello hi hey dear thanks thank please sorry okay ok welcome regards
+sincerely best kind warm good morning evening night afternoon today tomorrow yesterday
+monday tuesday wednesday thursday friday saturday sunday
+january february march july august september october november december
+mon tue wed thu fri sat sun jan feb mar apr jun jul aug sep sept oct nov dec
+mr mrs ms dr prof sir madam miss shri smt kumari sri late jr sr phd md esq
+aadhaar aadhar adhaar upi gst gstin ifsc micr epic kyc otp pin cvv iban ssn nino pan
+passport voter licence license ration uan esic demat neft rtgs imps cheque bhim paytm phonepe gpay
+diwali deepavali holi eid ramzan ramadan christmas navratri dussehra chaturthi onam pongal sankranti lohri
+baisakhi vaisakhi janmashtami muharram easter thanksgiving halloween hanukkah
+north south east west northern southern eastern western central
+street road avenue lane nagar colony sector block flat house apartment building tower floor village district city town state country
+company limited ltd inc llc corp corporation pvt private university college school hospital bank airport station hotel
+english hindi tamil telugu kannada malayalam marathi gujarati punjabi bengali odia urdu sanskrit french german spanish
+italian russian chinese japanese korean arabic portuguese dutch turkish greek hebrew latin
+indian american british european asian african australian canadian pakistani
+usa uk uae eu un us
+email phone mobile address name number password username account order invoice ticket report meeting project
+customer client patient tenant employee manager director officer agent candidate student teacher doctor lawyer
+team group department office support sales marketing finance legal product design engineering
+georgian gregorian gothic roman victorian byzantine persian egyptian
+lorem ipsum foo bar baz qux literal handler core
+risc
+भारत सरकार प्रदेश नगर शहर देश राज्य हिंदी अंग्रेजी संस्कृत दिल्ली मुंबई पुणे चेन्नई कोलकाता
+सूरज चाँद आशा शांति प्रेम ज्योति किरण विकास प्रकाश आनंद संतोष विजय दीपक कमल
+eula numbers percentage journey don'ts donts esa

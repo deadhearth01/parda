@@ -326,6 +326,7 @@ fn model_threshold_change_applies_without_reload() {
     let ml = NameMl::with_score(&["Anna Schmidt"], 0.5);
     let mut c = ml_config(parda_core::Mode::Strict, 1000);
     c.detect.ml_threshold = 0.4;
+    c.detect.names = false; // the model alone
     let (_d, e) = engine_with(c, Some(ml as std::sync::Arc<dyn parda_core::MlDetector>));
     let t = "met Anna Schmidt today";
     assert!(!e.redact(t, "global").unwrap().text.contains("Anna"));

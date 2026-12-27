@@ -117,6 +117,48 @@ pub fn scan(text: Option<String>, json: bool) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// `parda check`: what is found, and the text an AI would get.
+pub fn check(text: Option<String>) -> anyhow::Result<()> {
+    let text = input_text(text)?;
+    let p = paths()?;
+    let r: Value = match daemon_client(&p)? {
+        Some(mut c) => c.call(Request::Redact {
+            text: text.clone(),
+            scope: None,
+        })?,
+        None => {
+            let engine = local_engine(&p)?;
+            let scope = engine.config().clipboard.scope;
+            let r = engine.redact(&text, &scope)?;
+            json!({"text": r.text, "replaced": r.replaced, "paused": r.paused})
+        }
+    };
+    let found = r["replaced"].as_array().cloned().unwrap_or_default();
+    if r["paused"].as_bool() == Some(true) {
+        println!("Protection is off: this would be sent as typed (`parda on` to resume).");
+        return Ok(());
+    }
+    if found.is_empty() {
+        println!("Nothing personal found; this would be sent as it is.");
+        return Ok(());
+    }
+    println!("Found {}:", found.len());
+    for d in &found {
+        let at = |k: &str| d["original_span"][k].as_u64().unwrap_or(0) as usize;
+        let value = text
+            .get(at("start")..at("end"))
+            .unwrap_or("")
+            .replace('\n', " ");
+        println!(
+            "  {:<16} {value}  →  {}",
+            d["kind"].as_str().unwrap_or("?"),
+            d["surrogate"].as_str().unwrap_or("?").replace('\n', " ")
+        );
+    }
+    println!("\nAn AI would receive:");
+    print_text(r["text"].as_str().unwrap_or_default())
+}
+
 pub fn paste_safe() -> anyhow::Result<()> {
     let p = paths()?;
     let Some(mut c) = daemon_client(&p)? else {

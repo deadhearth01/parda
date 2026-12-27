@@ -935,7 +935,10 @@ impl View {
 /// neither an identifier nor JSON-looking is split again at `/`, `?` and
 /// `#` (URL path segments, queries and fragments are decoded on their own).
 fn form_parts(raw: &str, from: usize, to: usize, role: Role, rules: &Rules<'_>) -> Vec<Part> {
-    let encode = role.form_keys();
+    // Encoded text holds no spaces: a string with one is prose ("call +91 …")
+    // and gets its tags as they are, except over what is encoded in it.
+    let encode = role == Role::Form
+        || role.form_keys() && !raw[from..to].contains(|c: char| c.is_ascii_whitespace());
     let mut parts = Vec::new();
     let mut add = |a: usize, b: usize, role: Role| {
         if a >= b {
@@ -2583,6 +2586,28 @@ mod tests {
 
     /// The decoded reading maps every byte back to the raw text it came
     /// from, so a value found decoded is replaced in the raw text exactly.
+    /// Prose with a `+`, `=` or `%` in it is no form: its tags are written
+    /// as they are, however deep the string is (Gemini's prompt is a string
+    /// in an array in a string in an array in a form field).
+    #[test]
+    fn prose_with_form_characters_keeps_plain_tags() {
+        let hosts = hosts();
+        let r = rules(&hosts, &[], "chatgpt.com");
+        for tail in ["call +91 1", "a=b", "100%25 sure"] {
+            let inner = serde_json::json!([[format!("ask Ravi, {tail}"), 0, null], ["en"]]);
+            let raw = serde_json::json!([null, inner.to_string()]).to_string();
+            let mut mark = |s: &mut String, _: Tier| *s = s.replace("Ravi", "[N 1]");
+            let out = read_text(&raw, Role::Body, &r, &mut mark).unwrap();
+            let out = out.unwrap();
+            assert!(out.contains("ask [N 1], "), "{out}");
+        }
+        // A link in a string stays a link.
+        let raw = r#"["https://x.example/?q=Ravi+K"]"#;
+        let mut mark = |s: &mut String, _: Tier| *s = s.replace("Ravi", "[N 1]");
+        let out = read_text(raw, Role::Body, &r, &mut mark).unwrap().unwrap();
+        assert!(out.contains("q=%5BN%201%5D"), "{out}");
+    }
+
     #[test]
     fn decoded_readings_map_back_to_raw_bytes() {
         let (d, map) = decode_mapped("a+%C3%A9%zz%FF%40b");

@@ -1,10 +1,11 @@
 //! Per-scope in-memory view of the vault: lookups by real value and by
-//! surrogate (both case-insensitive) and the lazily rebuilt restore table.
+//! surrogate (both case-insensitive) and the restore table.
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
 use parda_core::EntityKind;
+use parking_lot::RwLock;
 
 use crate::restore::{Entry, RestoreTable};
 
@@ -13,7 +14,16 @@ pub(crate) struct ScopeIndex {
     entries: Vec<Entry>,
     by_real: HashMap<String, Vec<usize>>,
     by_sur: HashMap<String, Vec<usize>>,
-    table: Option<Arc<RestoreTable>>,
+    /// Highest `[LABEL_n]` number in use, per label.
+    numbers: HashMap<String, u32>,
+    /// Shared with readers (streams); surrogates are added in place.
+    table: Arc<RwLock<RestoreTable>>,
+}
+
+/// The label and number of a `[LABEL_n]` tag.
+fn tag(s: &str) -> Option<(&str, u32)> {
+    let (label, n) = s.strip_prefix('[')?.strip_suffix(']')?.rsplit_once('_')?;
+    Some((label, n.parse().ok()?))
 }
 
 impl ScopeIndex {
@@ -35,8 +45,16 @@ impl ScopeIndex {
             .entry(e.surrogate.to_lowercase())
             .or_default()
             .push(i);
+        if let Some((label, n)) = tag(&e.surrogate) {
+            match self.numbers.get_mut(label) {
+                Some(max) => *max = n.max(*max),
+                None => {
+                    self.numbers.insert(label.to_string(), n);
+                }
+            }
+        }
+        self.table.write().add(e.clone());
         self.entries.push(e);
-        self.table = None;
     }
 
     /// The mapping for exactly `real`.
@@ -71,28 +89,13 @@ impl ScopeIndex {
 
     /// Next free number for a `[LABEL_n]` tag of `kind`.
     pub(crate) fn next_token_number(&self, kind: &EntityKind) -> u32 {
-        let prefix = format!("[{}_", kind.tag_label());
-        self.entries
-            .iter()
-            .filter_map(|e| {
-                e.surrogate
-                    .strip_prefix(&prefix)?
-                    .strip_suffix(']')?
-                    .parse::<u32>()
-                    .ok()
-            })
-            .max()
-            .unwrap_or(0)
-            + 1
+        self.numbers
+            .get(kind.tag_label().as_str())
+            .map_or(1, |n| n.saturating_add(1))
     }
 
-    pub(crate) fn table(&mut self) -> Arc<RestoreTable> {
-        if let Some(t) = &self.table {
-            return t.clone();
-        }
-        let t = Arc::new(RestoreTable::build(&self.entries));
-        self.table = Some(t.clone());
-        t
+    pub(crate) fn table(&self) -> Arc<RwLock<RestoreTable>> {
+        self.table.clone()
     }
 }
 
