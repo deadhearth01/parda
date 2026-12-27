@@ -79,6 +79,37 @@ impl MlDetector for StubMl {
     }
 }
 
+/// ML stub that answers only once its gate is open, so a test decides what
+/// happens first instead of hoping for it. Finds nothing.
+#[derive(Default)]
+pub struct GateMl {
+    open: std::sync::Mutex<bool>,
+    changed: std::sync::Condvar,
+    calls: AtomicUsize,
+}
+
+impl GateMl {
+    pub fn open(&self) {
+        *self.open.lock().unwrap() = true;
+        self.changed.notify_all();
+    }
+    pub fn calls(&self) -> usize {
+        self.calls.load(Ordering::SeqCst)
+    }
+}
+
+impl MlDetector for GateMl {
+    fn name(&self) -> &str {
+        "gate"
+    }
+    fn detect_batch(&self, texts: &[&str]) -> anyhow::Result<Vec<Vec<Detection>>> {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        let shut = self.open.lock().unwrap();
+        drop(self.changed.wait_while(shut, |open| !*open).unwrap());
+        Ok(vec![Vec::new(); texts.len()])
+    }
+}
+
 pub fn ml_config(mode: parda_core::Mode, timeout_ms: u64) -> Config {
     let mut c = Config::default();
     c.detect.model = "stub".into();
