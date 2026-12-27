@@ -131,27 +131,38 @@ mod tests {
     use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    struct Slow {
-        delay: Duration,
+    /// Answers only once the test opens its gate: what comes first never
+    /// depends on how busy the computer is.
+    #[derive(Default)]
+    struct Gate {
+        open: std::sync::Mutex<bool>,
+        changed: std::sync::Condvar,
         calls: AtomicUsize,
     }
 
-    impl MlDetector for Slow {
+    impl Gate {
+        fn open(&self) {
+            *self.open.lock().unwrap() = true;
+            self.changed.notify_all();
+        }
+    }
+
+    impl MlDetector for Gate {
         fn name(&self) -> &str {
-            "slow"
+            "gate"
         }
         fn detect_batch(&self, texts: &[&str]) -> anyhow::Result<Vec<Vec<Detection>>> {
             self.calls.fetch_add(1, Ordering::SeqCst);
-            std::thread::sleep(self.delay);
+            let shut = self.open.lock().unwrap();
+            drop(self.changed.wait_while(shut, |open| !*open).unwrap());
             Ok(vec![Vec::new(); texts.len()])
         }
     }
 
-    fn worker(delay_ms: u64) -> (Arc<Slow>, MlWorker) {
-        let det = Arc::new(Slow {
-            delay: Duration::from_millis(delay_ms),
-            calls: AtomicUsize::new(0),
-        });
+    const PLENTY: Duration = Duration::from_secs(20);
+
+    fn worker() -> (Arc<Gate>, MlWorker) {
+        let det = Arc::new(Gate::default());
         let w = MlWorker::spawn(det.clone(), Arc::new(DetCache::new(100))).unwrap();
         (det, w)
     }
@@ -164,39 +175,66 @@ mod tests {
 
     #[test]
     fn timed_out_job_stops_after_the_current_batch() {
-        let (det, w) = worker(100);
+        let (det, w) = worker();
         let (texts, keys) = job(3 * BATCH, "a");
         assert!(w.detect(texts, keys, Duration::from_millis(30)).is_err());
-        std::thread::sleep(Duration::from_millis(600));
-        assert_eq!(det.calls.load(Ordering::SeqCst), 1);
+        det.open();
+        // Jobs are done in turn: with this one answered, the first is over.
+        let (texts, keys) = job(1, "b");
+        assert!(w.detect(texts, keys, PLENTY).is_ok());
+        assert!(det.calls.load(Ordering::SeqCst) <= 2);
     }
 
     #[test]
     fn queue_is_bounded_and_abandoned_jobs_are_skipped() {
-        let (det, w) = worker(300);
+        let (det, w) = worker();
+        let w = Arc::new(w);
+        // One job in hand, for as long as the gate is shut …
+        let (texts, keys) = job(1, "first");
+        let first = {
+            let w = w.clone();
+            std::thread::spawn(move || w.detect(texts, keys, PLENTY))
+        };
+        while det.calls.load(Ordering::SeqCst) == 0 {
+            std::thread::yield_now();
+        }
+        // … so the others pile up behind it.
         let mut busy = false;
-        for i in 0..QUEUE_JOBS + 8 {
+        for i in 0..=QUEUE_JOBS {
             let (texts, keys) = job(1, &i.to_string());
             if let Err(e) = w.detect(texts, keys, Duration::from_millis(1)) {
                 busy |= e.contains("busy");
             }
         }
         assert!(busy, "a full queue must refuse new work at once");
-        std::thread::sleep(Duration::from_millis(500));
-        assert!(det.calls.load(Ordering::SeqCst) <= 2);
+        det.open();
+        let started = std::time::Instant::now();
+        loop {
+            let (texts, keys) = job(1, "last");
+            match w.detect(texts, keys, PLENTY) {
+                Ok(_) => break,
+                Err(e) if e.contains("busy") && started.elapsed() < PLENTY => {
+                    std::thread::yield_now()
+                }
+                Err(e) => panic!("{e}"),
+            }
+        }
+        assert!(first.join().unwrap().is_ok());
+        // The first and the last; nobody waits for the others any more.
+        assert_eq!(det.calls.load(Ordering::SeqCst), 2);
     }
 
     #[test]
     fn worker_reuses_results_computed_meanwhile() {
-        let (det, w) = worker(100);
+        let (det, w) = worker();
         let w = Arc::new(w);
         let (texts, keys) = job(2, "same");
         let first = {
             let (w, texts, keys) = (w.clone(), texts.clone(), keys.clone());
-            std::thread::spawn(move || w.detect(texts, keys, Duration::from_secs(5)))
+            std::thread::spawn(move || w.detect(texts, keys, PLENTY))
         };
-        std::thread::sleep(Duration::from_millis(20));
-        assert!(w.detect(texts, keys, Duration::from_secs(5)).is_ok());
+        det.open();
+        assert!(w.detect(texts, keys, PLENTY).is_ok());
         assert!(first.join().unwrap().is_ok());
         assert_eq!(det.calls.load(Ordering::SeqCst), 1);
     }

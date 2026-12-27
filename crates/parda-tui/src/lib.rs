@@ -34,7 +34,7 @@ use ratatui::crossterm::event::{
 use ratatui::crossterm::execute;
 use serde_json::Value;
 
-pub use app::{App, Conn, Hit, Level, MAX_EVENTS, Tab};
+pub use app::{App, Conn, Exit, Hit, Level, MAX_EVENTS, Tab};
 pub use theme::Theme;
 pub use worker::{Cmd, Down, Msg, Starter};
 
@@ -114,7 +114,7 @@ pub fn dump(runtime_dir: &Path, width: u16, height: u16) -> anyhow::Result<Strin
 /// Run the dashboard against the daemon in `runtime_dir`. When the daemon
 /// is not running it shows the offline screen and keeps retrying; `starter`
 /// (if any) is what its start key runs.
-pub fn run(runtime_dir: &Path, starter: Option<Starter>) -> anyhow::Result<()> {
+pub fn run(runtime_dir: &Path, starter: Option<Starter>) -> anyhow::Result<Exit> {
     // No terminal: an error, not a panic.
     let mut terminal =
         ratatui::try_init().map_err(|e| anyhow::anyhow!("the dashboard needs a terminal: {e}"))?;
@@ -148,7 +148,7 @@ fn run_loop(
     terminal: &mut ratatui::DefaultTerminal,
     runtime_dir: &Path,
     starter: Option<Starter>,
-) -> anyhow::Result<()> {
+) -> anyhow::Result<Exit> {
     let (tx, rx) = mpsc::channel::<UiEvent>();
     let mut app = App::new();
     app.theme = Theme::from_env();
@@ -182,7 +182,7 @@ fn run_loop(
             }
         }
         if app.should_quit() {
-            return Ok(());
+            return Ok(app.exit());
         }
         if app.take_dirty() {
             terminal.draw(|f| app.draw(f))?;
@@ -192,11 +192,11 @@ fn run_loop(
             Some(at) => match rx.recv_timeout(at.saturating_duration_since(now)) {
                 Ok(ev) => Some(ev),
                 Err(RecvTimeoutError::Timeout) => None,
-                Err(RecvTimeoutError::Disconnected) => return Ok(()),
+                Err(RecvTimeoutError::Disconnected) => return Ok(app.exit()),
             },
             None => match rx.recv() {
                 Ok(ev) => Some(ev),
-                Err(_) => return Ok(()),
+                Err(_) => return Ok(app.exit()),
             },
         };
         // Apply everything that is waiting before drawing once.

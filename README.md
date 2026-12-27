@@ -14,14 +14,15 @@
 
 <p align="center">
   <a href="#install"><img src="assets/readme/buttons/install.svg" alt="Install" height="42"></a>
+  <a href="assets/film/parda.mp4"><img src="assets/readme/buttons/film.svg" alt="Watch with sound" height="42"></a>
   <a href="#how"><img src="assets/readme/buttons/how.svg" alt="How it works" height="42"></a>
   <a href="#results"><img src="assets/readme/buttons/results.svg" alt="Test results" height="42"></a>
   <a href="#docs"><img src="assets/readme/buttons/docs.svg" alt="Docs" height="42"></a>
 </p>
 
 <p align="center">
-  <img src="assets/film/poster.webp" alt="A violet curtain on a golden rod opens, and the name parda comes forward in a burst of sparks." width="100%">
-  <br><sub>From the parda film. The whole film comes here as soon as it is rendered.</sub>
+  <a href="assets/film/parda.mp4"><img src="assets/film/parda.webp" alt="Film: a message with a name, a phone number and a PAN flies straight to the AI companies. Then a violet curtain drops in between. Behind it every value turns into a tag, the AI sees only tags, and the answer comes back with the real name." width="100%"></a>
+  <br><sub>32 seconds. Click it for the version with sound.</sub>
 </p>
 
 <p align="center">
@@ -61,8 +62,9 @@ You need [Rust](https://rustup.rs) for now. Building takes 5 to 10 minutes, once
 <a id="macos"></a>
 **macOS**
 
+First `xcode-select --install`, if you do not have Apple's build tools yet. Then:
+
 ```sh
-xcode-select --install      # Apple's build tools, if you do not have them
 cargo install --git https://github.com/deadhearth01/parda parda --locked
 ```
 
@@ -98,13 +100,15 @@ cargo build --release -p parda
 
 These download a finished program. They work as soon as the first version is on the [releases page](https://github.com/deadhearth01/parda/releases), not before.
 
+macOS and Linux:
+
 ```sh
-# macOS, Linux
 curl --proto '=https' --tlsv1.2 -LsSf https://github.com/deadhearth01/parda/releases/latest/download/parda-installer.sh | sh
 ```
 
+Windows:
+
 ```powershell
-# Windows
 powershell -c "irm https://github.com/deadhearth01/parda/releases/latest/download/parda-installer.ps1 | iex"
 ```
 
@@ -127,6 +131,37 @@ Found 2:
 An AI would receive:
 Ask [NAME_1], [PHONE_1]
 ```
+
+<a id="update"></a>
+### Update, remove, install again
+
+```sh
+parda update
+```
+
+gets the newest version. It is built beside the one you have and takes over only if it starts, so parda keeps protecting you meanwhile. `parda update --check` only looks.
+
+```sh
+parda uninstall
+```
+
+puts your AI tools back as they were and removes parda. Your settings and names stay for next time; `parda uninstall --data` deletes them too. To install it again, use the install command above.
+
+<details>
+<summary><code>parda update</code> or <code>parda protect</code> is unknown?</summary>
+
+<br>
+
+Then you have an old parda, from before these commands. Install the new one over it:
+
+```sh
+parda stop
+cargo install --git https://github.com/deadhearth01/parda parda --locked --force
+```
+
+If they are still unknown, another old copy comes first on your computer. `which -a parda` lists them all; delete the ones that are not in `.cargo/bin`, and open a new terminal.
+
+</details>
 
 <a id="how"></a>
 <h2><img src="assets/readme/icons/how.svg" width="30" align="center" alt="">&nbsp; How it works</h2>
@@ -189,13 +224,14 @@ It reads sentences, lists, tables and CSV, in English, Hinglish and Indian scrip
 | `parda run gemini` | Protects one start of any program |
 | `parda add "Full Name"` | Always hides this person |
 | `parda allow TERM` | Never hides this word |
+| `parda update` | Gets the newest version |
 | `parda doctor` | Says what is wrong and how to fix it |
 
 Every setting can be changed, too: [all commands](docs/commands.md), [all settings](docs/configuration.md).
 
 <h2><img src="assets/readme/icons/privacy.svg" width="30" align="center" alt="">&nbsp; Privacy, and its limits</h2>
 
-- **Nothing goes to us.** The only traffic is your own AI traffic, already tagged, and a model if you ask for one.
+- **Nothing goes to us.** The only traffic is your own AI traffic, already tagged, a model if you ask for one, and a look at GitHub when you run `parda update`.
 - **Logs never hold your data**, only kinds, counts and times.
 - **No detector is perfect.** In documents it had never seen, 6 to 13 of 100 personal values got through (3 to 8 with the model). Add the people who matter most with `parda add`: those are always hidden.
 - **Pictures, PDFs and Office files are not read yet.** They are sent on with a warning, or refused after `parda config set proxy.unscanned_media block`.
@@ -266,13 +302,13 @@ Everyone follows the [code of conduct](CODE_OF_CONDUCT.md).
 
 <br>
 
-```sh
-cargo test --workspace                                      # all tests, with the stress run
-scripts/e2e.sh                                              # the whole program against a mock AI
-scripts/e2e-agents.sh                                       # the real tools you have installed
-scripts/e2e-browser.sh                                      # a real browser
-cargo run --release -p parda-engine --example speed         # the times
-```
+| Command | What it runs |
+|---|---|
+| `cargo test --workspace` | All tests, with the stress run |
+| `scripts/e2e.sh` | The whole program against a mock AI |
+| `scripts/e2e-agents.sh` | The real tools you have installed |
+| `scripts/e2e-browser.sh` | A real browser |
+| `cargo run --release -p parda-engine --example speed` | The times |
 
 The data sets, and every number in detail: [bench/README.md](bench/README.md).
 

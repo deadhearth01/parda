@@ -156,43 +156,48 @@ fn strict_mode_without_any_name_detector_refuses() {
 
 #[test]
 fn ml_timeout_respected() {
+    // The model never answers here: coming back at all is the proof.
+    let ml = Arc::new(GateMl::default());
     let (_d, e) = engine_with(
         ml_config(Mode::Strict, 50),
-        Some(StubMl::new(500, false) as Arc<dyn MlDetector>),
+        Some(ml.clone() as Arc<dyn MlDetector>),
     );
-    let started = std::time::Instant::now();
     assert!(matches!(
         e.redact("Ravi Kumar lives here", "global").unwrap_err(),
         EngineError::MlUnavailable(_)
     ));
-    assert!(started.elapsed().as_millis() < 400);
-
     let (_d2, e2) = engine_with(
         ml_config(Mode::Fast, 50),
-        Some(StubMl::new(500, false) as Arc<dyn MlDetector>),
+        Some(ml.clone() as Arc<dyn MlDetector>),
     );
     let r = e2.redact("Ravi Kumar lives here", "global").unwrap();
     assert!(r.ml_skipped);
+    ml.open();
 }
 
 #[test]
 fn late_ml_result_is_reused() {
-    let ml = StubMl::new(150, false);
+    let ml = Arc::new(GateMl::default());
     let (_d, e) = engine_with(
         ml_config(Mode::Fast, 20),
         Some(ml.clone() as Arc<dyn MlDetector>),
     );
-    assert!(
+    let skipped = || {
         e.redact("Ravi Kumar lives here", "global")
             .unwrap()
             .ml_skipped
-    );
-    std::thread::sleep(std::time::Duration::from_millis(400));
-    let r = e.redact("Ravi Kumar lives here", "global").unwrap();
-    assert!(
-        !r.ml_skipped,
-        "second call should use the cached late result"
-    );
+    };
+    assert!(skipped());
+    ml.open();
+    // The late answer arrives when it arrives; it must do for every later
+    // request, without asking the model again.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while skipped() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the late answer is not used"
+        );
+    }
     assert_eq!(ml.calls(), 1);
 }
 

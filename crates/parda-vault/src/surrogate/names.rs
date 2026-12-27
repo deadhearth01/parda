@@ -123,16 +123,27 @@ fn is_initial(token: &str) -> bool {
     token.chars().filter(|c| c.is_alphabetic()).count() == 1
 }
 
+/// Would `word` give away one of `names` (lower case)? "Ravindra" does for
+/// "Ravi", and the other way round.
+fn gives_away(word: &str, names: &[String]) -> bool {
+    let w = word.to_lowercase();
+    names.iter().any(|n| {
+        *n == w
+            || n.chars().count() >= 3 && w.contains(n.as_str())
+            || w.chars().count() >= 3 && n.contains(w.as_str())
+    })
+}
+
 fn pick<'a>(rng: &mut ChaCha20Rng, list: &[&'a str], avoid: &[String]) -> &'a str {
     for _ in 0..32 {
         let w = list.choose(rng).copied().unwrap_or("Arjun");
-        if !avoid.iter().any(|a| a.eq_ignore_ascii_case(w)) {
+        if !gives_away(w, avoid) {
             return w;
         }
     }
     list.iter()
         .copied()
-        .find(|w| !avoid.iter().any(|a| a.eq_ignore_ascii_case(w)))
+        .find(|w| !gives_away(w, avoid))
         .unwrap_or("Arjun")
 }
 
@@ -235,6 +246,30 @@ pub(crate) fn word(rng: &mut ChaCha20Rng) -> &'static str {
 mod tests {
     use super::*;
     use rand::SeedableRng;
+
+    #[test]
+    fn a_stand_in_never_holds_the_real_name() {
+        for real in [
+            "Ravi Kumar",
+            "Ravindra Rao",
+            "Ann Lee",
+            "Priya Sharma",
+            "Raj Dev",
+            "Dr. Anand Iyer",
+        ] {
+            for n in 0..3000 {
+                let mut rng = ChaCha20Rng::seed_from_u64(n);
+                let s = person(real, &mut rng).to_lowercase();
+                for w in real.split(' ').filter(|w| !is_honorific(w)) {
+                    let w = w.to_lowercase();
+                    assert!(!s.contains(&w), "{real} → {s}");
+                    for made in s.split(' ').filter(|m| m.len() >= 3 && !is_honorific(m)) {
+                        assert!(!w.contains(made), "{real} → {s}");
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn list_sizes() {

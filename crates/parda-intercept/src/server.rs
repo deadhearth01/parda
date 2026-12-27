@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::convert::Infallible;
 use std::net::SocketAddr;
-use std::sync::{Arc, LazyLock};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use bytes::Bytes;
@@ -20,7 +20,6 @@ use hyper::body::{Frame, Incoming};
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper_util::rt::{TokioIo, TokioTimer};
-use rustls::crypto::CryptoProvider;
 use rustls::server::{ClientHello, ResolvesServerCert};
 use rustls::sign::CertifiedKey;
 use serde::Serialize;
@@ -39,9 +38,6 @@ const TUNNEL_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 
 type BoxError = Box<dyn std::error::Error + Send + Sync>;
 type Body = UnsyncBoxBody<Bytes, BoxError>;
-
-static PROVIDER: LazyLock<Arc<CryptoProvider>> =
-    LazyLock::new(|| Arc::new(rustls::crypto::ring::default_provider()));
 
 /// One request to a listed host, for the event feed. Never holds values.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -516,7 +512,7 @@ impl ResolvesServerCert for ConnectHostCert {
 }
 
 fn server_config(ca: Arc<Ca>, host: String) -> anyhow::Result<rustls::ServerConfig> {
-    let mut cfg = rustls::ServerConfig::builder_with_provider(PROVIDER.clone())
+    let mut cfg = rustls::ServerConfig::builder_with_provider(crate::ca::tls_provider())
         .with_safe_default_protocol_versions()?
         .with_no_client_auth()
         .with_cert_resolver(Arc::new(ConnectHostCert { ca, host }));

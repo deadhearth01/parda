@@ -277,12 +277,10 @@ async fn https_sites(
                 r.add(host, (*ca.leaf_for(host)?).clone())?;
                 Arc::new(r)
             };
-            let cfg = rustls::ServerConfig::builder_with_provider(Arc::new(
-                rustls::crypto::ring::default_provider(),
-            ))
-            .with_safe_default_protocol_versions()?
-            .with_no_client_auth()
-            .with_cert_resolver(resolver);
+            let cfg = rustls::ServerConfig::builder_with_provider(parda_intercept::tls_provider())
+                .with_safe_default_protocol_versions()?
+                .with_no_client_auth()
+                .with_cert_resolver(resolver);
             let tls = tokio_rustls::TlsAcceptor::from(Arc::new(cfg))
                 .accept(s)
                 .await?;

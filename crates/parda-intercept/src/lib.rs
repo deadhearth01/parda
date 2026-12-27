@@ -17,7 +17,7 @@ pub mod transform;
 mod walk;
 mod ws;
 
-pub use ca::{CA_NAME, Ca};
+pub use ca::{CA_NAME, Ca, tls_provider};
 pub use engine_transform::EngineTransform;
 pub use hosts::HostList;
 pub use pac::pac;

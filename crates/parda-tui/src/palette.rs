@@ -20,6 +20,8 @@ pub enum Action {
     ClearFilters,
     StartDaemon,
     Refresh,
+    /// Leave the dashboard and get the newest version.
+    Update,
     Help,
     Quit,
 }

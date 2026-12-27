@@ -3,6 +3,7 @@
 ```text
 Everyday      parda · parda protect · apps · on · off · run CMD · check TEXT · add NAME · allow TERM
 Running it    parda start · stop · restart · status · doctor · logs [-f] · unprotect
+              parda update [--check] · uninstall [--data] [--yes]
 Text          parda redact | restore | scan [TEXT|-] [--scope S] [--json] · paste-safe
 Full control  parda config list | get | set | unset | edit
               parda rules show | edit | add-person NAME | allow TERM

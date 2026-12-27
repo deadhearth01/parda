@@ -19,6 +19,18 @@ use rustls_pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer, Server
 use time::{Duration, OffsetDateTime};
 use zeroize::Zeroizing;
 
+/// The TLS provider between parda and the programs on this computer.
+///
+/// rustls calls *ring* deprecated because it has no post-quantum key
+/// exchange. These connections never leave the computer, and the
+/// alternative needs a C toolchain wherever parda is built.
+#[allow(deprecated)]
+pub fn tls_provider() -> Arc<rustls::crypto::CryptoProvider> {
+    static RING: std::sync::LazyLock<Arc<rustls::crypto::CryptoProvider>> =
+        std::sync::LazyLock::new(|| Arc::new(rustls::crypto::ring::default_provider()));
+    RING.clone()
+}
+
 /// Common name of the root certificate, as the OS trust stores show it.
 pub const CA_NAME: &str = "parda local interception CA";
 const CA_VALIDITY_DAYS: i64 = 3653;
@@ -166,11 +178,8 @@ impl Ca {
         roots
             .add(self.cert_der.clone())
             .map_err(|e| anyhow!("CA certificate unusable as a root: {e}"))?;
-        let verifier = WebPkiServerVerifier::builder_with_provider(
-            Arc::new(roots),
-            Arc::new(rustls::crypto::ring::default_provider()),
-        )
-        .build()?;
+        let verifier =
+            WebPkiServerVerifier::builder_with_provider(Arc::new(roots), tls_provider()).build()?;
         verifier
             .verify_server_cert(
                 &leaf.cert[0],
@@ -212,12 +221,9 @@ mod tests {
         roots
             .add(CertificateDer::from_pem_slice(ca_pem.as_bytes()).unwrap())
             .unwrap();
-        let verifier = WebPkiServerVerifier::builder_with_provider(
-            Arc::new(roots),
-            Arc::new(rustls::crypto::ring::default_provider()),
-        )
-        .build()
-        .unwrap();
+        let verifier = WebPkiServerVerifier::builder_with_provider(Arc::new(roots), tls_provider())
+            .build()
+            .unwrap();
         verifier
             .verify_server_cert(
                 &leaf.cert[0],

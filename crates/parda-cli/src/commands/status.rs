@@ -21,7 +21,7 @@ pub fn run(json: bool) -> anyhow::Result<()> {
         "daemon:    running (pid {}, up {} s, v{})",
         s["pid"],
         s["uptime_s"],
-        s["version"].as_str().unwrap_or("?")
+        s["build"].as_str().or(s["version"].as_str()).unwrap_or("?")
     );
     println!(
         "proxy:     {}",

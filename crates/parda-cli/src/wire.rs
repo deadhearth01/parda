@@ -91,7 +91,7 @@ fn write(file: &Path, text: &str) -> anyhow::Result<()> {
     if let Ok(m) = std::fs::metadata(&target) {
         let _ = std::fs::set_permissions(&tmp, m.permissions());
     }
-    std::fs::rename(&tmp, &target).with_context(|| {
+    parda_daemon::patiently(|| std::fs::rename(&tmp, &target)).with_context(|| {
         let _ = std::fs::remove_file(&tmp);
         format!("replacing {}", target.display())
     })
