@@ -19,6 +19,9 @@ All notable changes to this project are documented here. The format follows [Kee
 - A model that is not installed no longer makes strict mode refuse every request; the built-in detector covers for it. One that is installed and fails still does.
 - The default interception list is no longer written to `config.toml`, so it grows with parda.
 
+### Security
+- Dependencies with published advisories updated: rustls-webpki, webpki-roots (distrusted certificate authorities), serde_json, url, tokio and the bundled SQLite.
+
 ### Fixed
 - Every new value cost more the more values the vault held (7 ms at 5,000 entries, now 0.04 ms).
 - A phone number with `+` in a website's nested JSON made parda write URL-encoded tags (Gemini).

@@ -462,12 +462,11 @@ impl Pass<'_> {
     /// Record words `a..=b` as one name.
     fn take(&mut self, a: usize, b: usize, score: f32) {
         // Titles are not part of the name ("Dr. Rao" → "Rao").
-        if (a..=b).any(|i| self.taken[i]) {
+        let words = &mut self.taken[a..=b];
+        if words.contains(&true) {
             return;
         }
-        for i in a..=b {
-            self.taken[i] = true;
-        }
+        words.fill(true);
         self.out.push(person(
             Span::new(self.toks[a].start, self.toks[b].end),
             score,
