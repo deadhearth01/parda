@@ -11,19 +11,24 @@ enabled = true
 listen = "127.0.0.1:8787"
 anthropic_upstream = "https://api.anthropic.com"
 openai_upstream = "https://api.openai.com"   # any OpenAI-compatible server works
+gemini_upstream = "https://generativelanguage.googleapis.com"
 unscanned_media = "allow"                    # allow | block — images / binary documents
 allowed_origins = []                         # web origins allowed to call the proxy
 allow_non_loopback = false                   # accept non-localhost Host headers
 max_body_bytes = 67108864
 passthrough_paths = []                       # paths forwarded unfiltered, e.g. ["/api/*"] (see below)
 
+[proxy.upstreams]                  # more services by name, or other addresses for known ones:
+# work = "https://llm.corp.example"    # http://127.0.0.1:8787/work/v1/… (see `parda env list`)
+
 [detect]
-mode = "strict"                    # strict: refuse if the model fails · fast: continue with rules
-packs = ["global", "india", "us_uk", "secrets"]
+mode = "strict"                    # strict: refuse if an installed model fails · fast: go on without it
+packs = ["global", "india", "us_uk", "secrets", "world"]
+names = true                       # the built-in name detector (no download, works offline)
 dates = false                      # dates of birth are still caught next to "DOB", "born" …
-model = "default"                  # catalog id, "default", or "none" (rules + your names only)
+model = "default"                  # catalog id, "default", or "none"; not installed: names covers for it
 ml_threshold = 0.4                 # lower = more recall; 0.4 chosen on the golden corpus
-ml_timeout_ms = 250                # per 4 KiB of not-yet-seen text, capped at 30 s
+ml_timeout_ms = 2000               # per 4 KiB of not-yet-seen text, capped at 30 s
 execution_provider = "auto"        # auto | cpu | coreml | directml | cuda
 
 [detect.actions]                   # per kind: redact | block | warn | ignore
@@ -47,18 +52,26 @@ scope = "global"
 [intercept]                        # AI websites and desktop apps (see "Intercept" below)
 enabled = false
 listen = "127.0.0.1:8788"
-hosts = ["chatgpt.com", "chat.openai.com", "claude.ai", "gemini.google.com", "copilot.microsoft.com",
-         "perplexity.ai", "chat.deepseek.com", "chat.mistral.ai", "grok.com", "meta.ai", "poe.com"]
+# hosts = [...]                    # default: 38 chat sites and 27 AI APIs (`parda config get intercept.hosts`);
+                                   # it grows with parda unless you set a list of your own
 scope = "per-host"                 # per-host (each host its own scope) | global | fixed:<name>
 unscanned = "allow"                # allow | block — file uploads and binary bodies
 skip_keys = []                     # extra identifier keys, e.g. ["trace_tag"]: identifier-shaped
                                    # values under them skip only the name model (rules still apply)
 
+[network]                          # how parda itself reaches the AI services
+proxy = ""                         # your network's HTTP proxy: "http://user:pass@proxy.corp.example:8080"
+extra_ca = ""                      # PEM file with more certificate authorities (networks that inspect TLS)
+
 [privacy]
 log_values = false
 ```
 
-Kinds: `Person Email Phone Address Url IpAddress MacAddress CreditCard Iban BankAccount Ifsc Aadhaar Pan Gstin Upi VoterId DrivingLicence IndianVehicleReg Passport UsSsn UkNino DateOfBirth Secret Organization`, plus any custom kind you use in `rules.toml`.
+`parda config list | get KEY | set KEY VALUE | unset KEY` reads and changes any of these; a running
+parda applies them at once and says so when one needs `parda restart`. `HTTPS_PROXY` is deliberately
+not read (it may point at parda itself): use `network.proxy`.
+
+Kinds: `Person Email Phone Address Url IpAddress MacAddress CreditCard Iban BankAccount Ifsc Aadhaar Pan Gstin Upi VoterId DrivingLicence IndianVehicleReg Passport UsSsn UkNino DateOfBirth Secret Organization NationalId TaxId HealthId PersonalId DeviceId Username Location CryptoWallet`, plus any custom kind you use in `rules.toml`.
 Built-in names ignore case and `_` / `-` / spaces (`secret`, `IP_ADDRESS` work); any other key is
 taken as a custom kind exactly as written, so it must match the `kind` in `rules.toml`. A key one or
 two letters away from a built-in name (`Aadhar`, `Pasport`) is almost certainly a typo: it names a
@@ -145,11 +158,16 @@ Tags follow `replace.style` (there is no separate style for intercept).
     `415 parda_unscanned_blocked`): file parts; multipart fields that are not text or JSON, are not
     UTF-8 (a declared charset other than UTF-8, or NUL bytes, as UTF-16 has), or use another
     transfer encoding (quoted-printable); bodies of any type other than form, `text/*` or JSON
-    that are not UTF-8 or hold NUL bytes (images, binary data); WebSocket (and other protocol
-    upgrade) connections, whose frames are tunnelled without inspection; text past the reading depth,
-    read only literally, so with `"block"` the
-    upgrade request is refused before it reaches the site. Headers other than `Referer` are
-    forwarded as they are.
+    that are not UTF-8 or hold NUL bytes (images, binary data); binary WebSocket messages; upgrades
+    to a protocol other than WebSocket, which are tunnelled without inspection (with `"block"`
+    refused before they reach the site); text past the reading depth, read only literally. Headers
+    other than `Referer` are forwarded as they are.
+  - *WebSocket chats.* Text messages are filtered like request bodies, one by one, and answers get
+    their values back even when a tag is split over several messages. On the sites whose answer
+    addresses parda knows one by one (ChatGPT, Claude, Gemini) WebSocket answers keep their tags.
+    The connection is made without compression, so that every message can be read.
+  - *API calls* (`api.openai.com` and the other AI APIs in the list) are handed to the agent proxy,
+    which knows their formats field by field.
   - *Refused, never sent unfiltered.* The message names the problem and never quotes the request.
 
     | Status and code | When |
@@ -158,7 +176,7 @@ Tags follow `replace.style` (there is no separate style for intercept).
     | `400 parda_not_utf8` | a body of any type declaring a charset other than UTF-8 or US-ASCII; a `Content-Type` holding bytes outside visible ASCII, or two different ones; a form or `text/*` body that is not UTF-8 or holds NUL bytes (UTF-16) |
     | `413 parda_body_too_large` | a body too large to filter |
     | `415 parda_unsupported_encoding` | a `content-encoding` parda cannot decode |
-    | `415 parda_unscanned_blocked` | an unscanned part (a file, binary data, a WebSocket upgrade) while `unscanned = "block"` |
+    | `415 parda_unscanned_blocked` | an unscanned part (a file, binary data, another protocol) while `unscanned = "block"` |
     | `503 parda_ml_unavailable` | `detect.mode = "strict"` and the name detector failed |
     | `403 parda_blocked` | a kind whose action is `block` (the message names kinds, not values) |
     | `500 parda_internal` | anything else that went wrong while filtering |

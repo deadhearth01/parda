@@ -86,8 +86,10 @@ pub fn list(json: bool) -> anyhow::Result<()> {
     let mut rows = Vec::new();
     walk(&v, "", &mut rows);
     for (k, x) in rows {
-        let changed = lookup(&defaults, &k).is_ok_and(|d| d.to_string() == x);
-        let mark = if changed { " " } else { "*" };
+        // Both as they are printed: `x` is JSON text, not a string value.
+        let default = lookup(&defaults, &k).map(ToString::to_string);
+        let same = default.is_ok_and(|d| d == x);
+        let mark = if same { " " } else { "*" };
         let short: String = x.chars().take(90).collect();
         let dots = if short.len() < x.len() { "…" } else { "" };
         println!("{mark} {k:<28} {short}{dots}");

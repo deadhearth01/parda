@@ -42,7 +42,7 @@ enum Case {
     /// One capital letter: `K.`, `R`.
     Initial,
     /// A script without letter case (Devanagari, Arabic …).
-    NoCase,
+    Unicase,
     /// `iPhone`, `getName`: code or a brand.
     Mixed,
 }
@@ -291,7 +291,7 @@ fn case_of(w: &str) -> Case {
         part_start = false;
     }
     match (upper, lower) {
-        (0, 0) => Case::NoCase,
+        (0, 0) => Case::Unicase,
         (0, _) => Case::Lower,
         (1, 0) => Case::Initial,
         (_, 0) => Case::Upper,
@@ -651,7 +651,7 @@ impl Pass<'_> {
                     && !self.taken[k]
                     && (self.toks[k].capital() || self.toks[k].case == Case::Initial)
             };
-            if !usable(i) || t.case == Case::NoCase {
+            if !usable(i) || t.case == Case::Unicase {
                 i += 1;
                 continue;
             }

@@ -147,17 +147,17 @@ pub(super) fn detect(text: &str, toks: &[Tok], out: &mut Vec<Detection>) {
     let word = |i: usize| &text[toks[i].start..toks[i].end];
     let name = |i: usize| {
         let t: &Tok = &toks[i];
-        t.case == Case::NoCase && !t.code && t.flags & NAME != 0 && t.flags & AMBIG == 0
+        t.case == Case::Unicase && !t.code && t.flags & NAME != 0 && t.flags & AMBIG == 0
     };
     let mut i = 0;
     while i < toks.len() {
-        if toks[i].case != Case::NoCase {
+        if toks[i].case != Case::Unicase {
             i += 1;
             continue;
         }
         let introduced = i > 0
             && toks[i].gap != Gap::Sentence
-            && toks[i - 1].case == Case::NoCase
+            && toks[i - 1].case == Case::Unicase
             && BEFORE.contains(&word(i - 1));
         // "मेरा नाम X Y है": whatever X is.
         let declared = introduced
@@ -181,7 +181,7 @@ pub(super) fn detect(text: &str, toks: &[Tok], out: &mut Vec<Detection>) {
         let mut e = i;
         while e + 1 < toks.len()
             && toks[e + 1].gap == Gap::Space
-            && toks[e + 1].case == Case::NoCase
+            && toks[e + 1].case == Case::Unicase
             && (name(e + 1) || declared && e == i && toks[e + 1].flags == 0)
             && !AFTER.contains(&word(e + 1))
         {

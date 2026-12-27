@@ -148,7 +148,12 @@ pub fn logs(follow: bool, lines: usize) -> anyhow::Result<()> {
             .into_iter()
             .flatten()
             .flatten()
-            .filter(|e| e.file_name().to_string_lossy().starts_with("parda.log"))
+            .filter(|e| {
+                // `parda.2026-12-27.log`
+                let n = e.file_name();
+                let n = n.to_string_lossy();
+                n.starts_with("parda.") && n.contains("log")
+            })
             .max_by_key(|e| e.file_name())
             .map(|e| e.path())
     };
@@ -162,7 +167,10 @@ pub fn logs(follow: bool, lines: usize) -> anyhow::Result<()> {
         println!("{l}");
     }
     let mut at = text.len() as u64;
-    while follow {
+    if !follow {
+        return Ok(());
+    }
+    loop {
         std::thread::sleep(std::time::Duration::from_millis(300));
         // A new day starts a new file.
         if let Some(n) = newest()
@@ -184,7 +192,6 @@ pub fn logs(follow: bool, lines: usize) -> anyhow::Result<()> {
             return Ok(()); // the reader of a pipe went away
         }
     }
-    Ok(())
 }
 
 pub fn stop() -> anyhow::Result<()> {

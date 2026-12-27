@@ -98,7 +98,13 @@ pub fn environment(
     if let Some(a) = proxy {
         for (k, x) in base_urls(&format!("http://{a}")) {
             // An address the user chose stays: the HTTPS proxy covers it.
-            let own = env(k).filter(|o| !o.is_empty() && !o.contains("127.0.0.1"));
+            // (Not one that names the service's usual address.)
+            let own = env(k).filter(|o| {
+                !(o.is_empty()
+                    || o.contains("127.0.0.1")
+                    || o.contains("://api.anthropic.com")
+                    || o.contains("://api.openai.com"))
+            });
             if listener.is_none() || own.is_none() {
                 v.push((k.into(), x));
             }
@@ -259,6 +265,7 @@ mod tests {
             "NO_PROXY" => Some("*,internal.example".to_string()),
             "SSL_CERT_FILE" => Some(corp.display().to_string()),
             "GROQ_BASE_URL" => Some("https://my.gateway".to_string()),
+            "OPENAI_BASE_URL" => Some("https://api.openai.com/v1".to_string()),
             _ => None,
         };
         let v = environment(&p, Some("127.0.0.1:8787"), Some("127.0.0.1:8788"), env).unwrap();

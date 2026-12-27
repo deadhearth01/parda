@@ -62,11 +62,11 @@ The AI still understands the task — it knows `[NAME_1]` is a person and `[EMAI
 
 ## In plain words
 
-- **It runs only on your computer.** There is no parda server and no account, and nothing is sent to us. The "AI" part of parda is a tiny language model (≈32 million parameters, about the size of a photo album) that runs on your CPU in a few milliseconds.
+- **It runs only on your computer.** There is no parda server and no account, and nothing is sent to us. It works offline from the first minute: names, addresses, IDs and secrets are found by built-in rules and word tables in a fraction of a millisecond. An optional small model (≈32 million parameters) finds a little more.
 - **It replaces before sending, and restores after receiving.** Each piece of personal data becomes a numbered tag. The same person always gets the same tag, so the AI can still reason about "[NAME_1] and [NAME_2] met on Monday". When the answer comes back, parda swaps the tags back so you read normal text.
 - **It's on by default and has an off switch.** `parda off` (or `p` in the dashboard) lets text through unfiltered for a moment; `parda on` resumes. The dashboard header turns red while it is off.
-- **It fails safe.** If the name detector breaks, parda refuses to send rather than sending your data unprotected (you can change this).
-- **It's India-first and works globally.** It knows Aadhaar, PAN, GSTIN, UPI, IFSC, Voter ID and Indian phone formats, plus e-mails, cards, IBANs, SSNs, API keys and names from every region.
+- **It fails safe.** What parda cannot read or filter, it refuses to send (you can change this).
+- **It's India-first and works globally.** It knows Aadhaar, PAN, GSTIN, UPI, IFSC, Voter ID and Indian phone formats, national IDs of some twenty other countries, plus e-mails, cards, IBANs, SSNs, medical and vehicle numbers, API keys and names from every region.
 
 ---
 
@@ -91,13 +91,18 @@ WITH parda      Claude Code ──► parda (127.0.0.1:8787, on your Mac) ──
 
 ## Where parda protects you
 
-| Where you talk to AI | How parda gets in the way | Status |
+| Where you talk to AI | How parda gets in the way | Checked with |
 |---|---|---|
-| **Claude Code, Codex CLI, Anthropic / OpenAI SDKs, OpenAI-compatible tools** | Set the tool's base URL to parda (one environment variable). Every request, streamed answer and tool call is filtered. | ✅ ready |
-| **Any chat website or desktop app** (ChatGPT, Claude, Gemini, Copilot, Perplexity, DeepSeek …) | **System-wide interception:** an auto-proxy rule sends *only AI sites* through parda, which filters what you type in real time. Needs a one-time certificate approval. Banking, mail and every other site are never touched. | 🧪 beta (macOS) |
-| **Any app, today** | **Paste-safe hotkey:** copy your text, press ⌘⌥V (macOS) / Ctrl+Alt+V instead of ⌘V; parda pastes the tagged version. Copying the AI's answer puts the real values back on your clipboard. | ✅ ready |
-| **Scripts and pipes** | `parda redact` / `parda restore` on the command line. | ✅ ready |
-| Images, PDFs, Office files inside requests | Forwarded **unscanned** with a warning (or refused with `unscanned_media = "block"`). | ⏳ planned |
+| **Coding agents and AI command-line tools** | `parda protect` points them at parda. `parda run TOOL` does it for one start of any program. | Claude Code, Codex, Gemini CLI, OpenCode, Qwen Code, Crush, `llm` |
+| **Your own scripts** | The same: base-URL variables, or `parda run python app.py`. | OpenAI, Anthropic and Google SDKs, `curl`, Node |
+| **AI websites and desktop apps** (ChatGPT, Claude, Gemini, Copilot, Perplexity, DeepSeek, Grok … 38 sites) | An automatic-proxy rule sends *only AI sites* through parda; what you type is filtered, WebSocket chats included. Needs a one-time certificate approval. Banking, mail and every other site are never touched. | Chromium on Linux, all 38 sites (played by a mock) · beta on macOS and Windows |
+| **30 AI services** (OpenRouter, Groq, Mistral, DeepSeek, xAI, Together …) | Known by name: `http://127.0.0.1:8787/groq/v1/…`; `parda env list` shows them. | |
+| **Any other app** | **Paste-safe hotkey:** copy your text, press ⌘⌥V (macOS) / Ctrl+Alt+V; parda pastes the tagged version. Copying the AI's answer puts the real values back on your clipboard. | |
+| **Pipes** | `parda redact` / `parda restore`. | |
+
+"Checked with" means the real program was run through parda against a mock AI on the same computer, which must never see the personal data while the program must show it: [`scripts/e2e-agents.sh`](scripts/e2e-agents.sh), [`scripts/e2e-browser.sh`](scripts/e2e-browser.sh). Aider, Goose and GitHub Copilot CLI are set up the same way but have not been checked like this.
+
+**Not possible:** Cursor's and Windsurf's built-in models and Amp (private formats through their own servers), and Amazon Bedrock (requests are signed by your tool, so they cannot be changed). `parda apps` says so for each; use paste-safe there. Images, PDFs and Office files inside requests are forwarded **unscanned** with a warning, or refused with `unscanned_media = "block"`.
 
 ---
 
@@ -111,22 +116,27 @@ curl --proto '=https' --tlsv1.2 -LsSf https://github.com/deadhearth01/parda/rele
 #    Windows (PowerShell):
 #    powershell -c "irm https://github.com/deadhearth01/parda/releases/latest/download/parda-installer.ps1 | iex"
 
-# 2. set up: writes the config, downloads the on-device model, optionally starts parda at login
-parda setup
+# 2. find your AI tools and browsers and protect them; parda then runs in the background
+parda protect
 
-# 3. use it with a coding agent / CLI
-export ANTHROPIC_BASE_URL=http://127.0.0.1:8787     # Claude Code, Anthropic SDKs
-export OPENAI_BASE_URL=http://127.0.0.1:8787/v1     # Codex CLI, OpenAI SDKs
-#    (parda env claude | parda env codex prints the exact lines and the config-file equivalents)
-
-# 4. protect AI websites and desktop apps (ChatGPT, Claude, Gemini …) — beta, macOS tested
-parda ca install     # creates parda's local certificate; your OS asks you to trust it (once)
-parda intercept on   # routes only AI sites through parda; `parda intercept off` undoes it
-#    then fully quit and reopen your browser
-
-# 5. watch it work — dashboard with live feed and every setting (keyboard or mouse)
-parda            # alone in a terminal opens the dashboard (same as `parda tui`)
+# 3. see what is protected, and try it
+parda apps
+parda check "Ask Priya Sharma, 98765 43210"
 ```
+
+That is all. `parda protect` asks before it touches anything, keeps a copy of each file it changes, and `parda unprotect` puts everything back as it was.
+
+| Everyday | |
+|---|---|
+| `parda` | the dashboard: watch it work, change settings |
+| `parda run gemini` | one program protected, whatever it is |
+| `parda off` / `parda on` | pause and resume |
+| `parda add "Full Name"` / `parda allow TERM` | always / never hide something |
+| `parda doctor` | what is wrong and how to fix it |
+
+On Linux, browsers keep their own certificate list, so `parda protect` needs `certutil` (`sudo apt install libnss3-tools`); no root is used otherwise.
+
+**Behind a company proxy?** `parda config set network.proxy http://proxy.corp.example:8080`, and `network.extra_ca` if it inspects TLS.
 
 **Check that a website is protected.** With interception on, the chat looks the same — you see your
 own text, the site only ever receives tags, and parda puts the real values back into the answer. To see
@@ -168,13 +178,16 @@ Prefer realistic fake values over tags? `replace.style = "surrogate"` (or Settin
 
 | Group | Examples | How |
 |---|---|---|
-| People | Indian, global, initials (`K. Venkatesh`), "Last, First", ALL CAPS | on-device model + your own list |
-| Contact | e-mail, phone (+91, US, UK, international), postal address | rules + model |
-| Indian IDs | Aadhaar (Verhoeff checksum), PAN, GSTIN (checksum), UPI ID, IFSC, Voter ID, driving licence, vehicle number | rules with validation |
-| Finance | card numbers (Luhn), IBAN (mod-97), bank account numbers | rules with validation |
-| Other IDs | passport, US SSN, UK NINO, date of birth (when labelled) | rules |
-| Secrets | OpenAI / Anthropic / AWS / GitHub / Slack / Google keys, JWTs, private keys, `password=…` | rules + entropy |
+| People | Indian, global, lower-case (`ravi ko bol dena`), initials (`K. Venkatesh`), ALL CAPS, names no list has (from the sentence around them) | built-in name detector + optional model + your own list |
+| Contact | e-mail (also `ravi [at] gmail [dot] com`), phone, postal address | rules |
+| Indian IDs | Aadhaar (Verhoeff checksum), PAN, GSTIN, UPI ID, IFSC, Voter ID, driving licence, vehicle number, ABHA | rules with validation |
+| IDs elsewhere | US SSN, ITIN, UK NINO, NHS, and national and tax IDs of some twenty other countries; passport, licence plate, vehicle identification number | rules with validation |
+| Finance | card numbers, IBAN, account, routing and SWIFT numbers, CVV, PIN, crypto wallets | rules with validation |
+| Work and health | employee, customer, medical-record, insurance and certificate numbers, user names | the words around them, or the column they stand in |
+| Secrets | OpenAI / Anthropic / AWS / GitHub / Slack / Google keys, JWTs, private keys, passwords, one-time codes | rules + entropy |
 | Anything you name | people and terms in `rules.toml` (with variants like `R. Sharma`, `ravi.sharma`) | dictionary |
+
+Values are found next to their label, in a sentence ("the CVV for the card is …"), in lists, and in pasted Markdown tables and CSV, where the label is the column's header.
 
 A value introduced by its own name is masked even when it is not a valid ID: `my aadhar number is 123456789` → `[AADHAAR_1]` (typos and partial numbers are still personal data).
 
@@ -195,13 +208,14 @@ A value introduced by its own name is masked even when it is not a valid ID: `my
                  └─────────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
-### 1. Detection — three tiers
+### 1. Detection — four tiers
 
 | Tier | What | Cost |
 |---|---|---|
 | **T0 dictionary** | People and terms you list in `rules.toml`. Each person expands to variants (full name, first, last, `first.last`, `firstlast`, `f.last`, initials) matched with Aho-Corasick (leftmost-longest, case-insensitive, Unicode-aware word boundaries). | µs |
-| **T1 rules** | Compiled regexes plus validators: Verhoeff (Aadhaar), Luhn (cards), mod-97 (IBAN), mod-36 (GSTIN), PAN holder type, phone digit counts, IP parsing, Shannon entropy for unknown secrets. Context words boost scores, and "keyed" rules catch values introduced by their name. | µs per KB, linear |
-| **T2 model** | A token-classification GLiNER model running in ONNX Runtime (see [the model](#the-on-device-model)): names, addresses and context-dependent values the rules cannot see. | ~3–10 ms per paragraph |
+| **T1 rules** | One pass over the text: an automaton for every keyword and key prefix, a scan of numbers and codes by shape, then validators: Verhoeff (Aadhaar), Luhn (cards), mod-97 (IBAN), mod-36 (GSTIN), national checksums, Shannon entropy for unknown secrets. | ~20 ms per MB |
+| **T1 names** | A 550 KB table of 149,000 names and everyday words, a small letter-pattern classifier for unseen names, and the words around: "ask …", "Dr. …", "… ko bolo", "First Name: …". | ~30 ms per MB |
+| **T2 model** (optional) | A token-classification GLiNER model running in ONNX Runtime (see [the model](#the-on-device-model)): names, addresses and context-dependent values the others miss. | tens of ms per paragraph |
 
 - The dictionary and rules run over the **whole** text, so nothing can hide across chunk boundaries.
 - The model runs over **overlapping windows** (≤ 2000 bytes, 256-byte overlap) cut at paragraph, line or sentence boundaries, batched in one inference call.
@@ -231,7 +245,7 @@ Every finding has a kind and a tier. Per-kind actions (`redact`, `block`, `warn`
 
 ### 5. The agent proxy
 
-- **Endpoints:** Anthropic Messages (incl. `count_tokens`, batches), OpenAI Chat Completions, Responses (incl. side endpoints), completions and embeddings.
+- **Endpoints:** Anthropic Messages (incl. `count_tokens`, batches), OpenAI Chat Completions, Responses (incl. side endpoints), completions, embeddings, images, speech and assistants, and the Gemini API. Compatible services keep their own paths (`/groq/v1/…`, `/openrouter/v1/…`).
 - **Fields:** every text-bearing field is walked — system prompts, messages, tool results, tool-call inputs (including server and MCP tools), document titles, tool descriptions and shell/patch outputs.
 - **Never modified:** signed `thinking` blocks and identifiers.
 - **Request bodies:** gzip/deflate/br/zstd bodies are decoded first. A body parda cannot parse is refused (400), never forwarded. Requests with text to an endpoint parda does not understand are refused by default (opt-in pass-through list available).
@@ -243,7 +257,7 @@ Every finding has a kind and a tier. Per-kind actions (`redact`, `block`, `warn`
 
 ### 6. System-wide interception (beta)
 
-- **Routing:** a PAC (proxy auto-config) rule sends **only listed AI hosts** to parda; everything else goes direct and is never decrypted.
+- **Routing:** a PAC (proxy auto-config) rule sends **only listed AI hosts** to parda; everything else goes direct and is never decrypted. AI API calls caught this way (an editor's extension, a script) go through the agent proxy, which knows their formats.
 - **Decryption:** for AI hosts, parda terminates TLS with a local root certificate that you approve once in your OS. It is generated on your machine and its private key never leaves it.
 - **Filtering:** request bodies are tagged and responses restored, including streams.
 - **Forwarding:** requests go to the real site with full certificate verification.
@@ -252,7 +266,7 @@ Every finding has a kind and a tier. Per-kind actions (`redact`, `block`, `warn`
 - **Turning it off:** `parda intercept off` restores your previous network settings exactly (it also works with the daemon stopped or after a crash). A setting you changed yourself meanwhile is left as it is; one that cannot be put back keeps parda filtering and makes the command fail, so you can run it again. Without saved settings (data folder cleaned, another `PARDA_HOME`) it switches off any parda automatic proxy setting it finds; if the saved file is damaged, `parda intercept off --forget` does that and moves the file aside.
 - **When parda isn't running:** listed AI sites do not load (they are never sent unfiltered); every other site is unaffected. Start parda again, or run `parda intercept off`. `parda doctor` and the dashboard warn about this state.
 - **What gets values back:** answers to your own messages and your own chat history on chatgpt.com, claude.ai and gemini.google.com; streamed answers on the other listed sites. Real values are never put back inside links, images, HTML or styles, and each site only gets back values that were sent to that same site.
-- **Known beta limits:** Gemini history shows tags; sites change their internal formats without notice (a site that breaks can be left out with `intercept.hosts`); file uploads are forwarded unscanned (or refused with `intercept.unscanned = "block"`); WebSocket chats are not filtered.
+- **Known beta limits:** Gemini history shows tags; sites change their internal formats without notice (a site that breaks can be left out with `intercept.hosts`); file uploads are forwarded unscanned (or refused with `intercept.unscanned = "block"`). WebSocket messages are filtered; on ChatGPT, Claude and Gemini, answers that arrive over a WebSocket keep their tags.
 
 ### 7. Clipboard paste-safe
 
@@ -273,25 +287,46 @@ Stale requests (older than 2 s) are dropped, so a slow scan can never paste into
 - **Logging:** events carry kinds, counts and timings, never values.
 - **Start at login:** `parda service install` sets this up with launchd (macOS), a systemd user unit (Linux) or Task Scheduler (Windows).
 
-### Performance (Apple M4, CPU)
+### Performance
+
+Measured on a 4-core cloud VM (`cargo run --release -p parda-engine --example speed`, `… -p parda-bench --example dataset`):
 
 | Step | Time |
 |---|---|
-| Rule scan, 256 words | 0.02 ms |
-| Rules over a 1 MB agent request | 15 ms |
-| Base model (INT8), 64 / 256 words | 9 / 37 ms |
-| parda-pii-edge (fp32), 64 / 256 words | 43 / 160 ms |
-| Proxy, 16 concurrent requests (rules + model) | p50 50 ms, 0 errors, 0 leaks |
-| Repeated text (cache hit) | model skipped |
+| One message (median of 11,000 documents), rules and names | 0.2–0.3 ms |
+| The same with the INT8 model | 37–96 ms, once per new text |
+| A coding agent's 500-message conversation: first request / each later one | 33 ms / 3 ms |
+| One 1 MB text: first time / again | 49 ms / 1 ms |
+| Claude Code's first request with the model on / next request | 1.9 s / 0 ms |
+
+Text seen before is served from a cache, so agents that resend the whole conversation pay only for what is new.
+
+### How much it catches
+
+Two public, labelled data sets that parda was not tuned on (the held-out parts of [nvidia/Nemotron-PII](https://huggingface.co/datasets/nvidia/Nemotron-PII) and [gretelai/gretel-pii-masking-en-v1](https://huggingface.co/datasets/gretelai/gretel-pii-masking-en-v1); 11,000 documents, 42,000 values):
+
+| Share of values hidden | Nemotron-PII | Gretel |
+|---|---|---|
+| Names | 94% | 96% |
+| E-mail, phone, address | 97% | 89% |
+| Government, health and vehicle IDs | 97% | 90% |
+| Cards, accounts, CVV, PIN | 95% | 93% |
+| User names, passwords, keys, staff and customer IDs, devices | 85% | 72% |
+| **All of these** | **94%** | **87%** |
+| All, with the optional model (900 documents) | 97% | 92% |
+
+Other texts are left alone: 0.7 to 4.6 replacements per 1,000 words touch nothing labelled, and many of those are values the data sets missed. How to repeat it: [bench/README.md](bench/README.md).
 
 ---
 
 ## The on-device model
 
-parda's model is **`parda-pii-edge`**, an India-first fine-tune of [knowledgator/gliner-pii-edge-v1.0](https://huggingface.co/knowledgator/gliner-pii-edge-v1.0). It is a GLiNER token-classification model on a 32M-parameter Ettin encoder, small enough to run on any laptop CPU with no GPU and no internet.
+parda needs no model. `parda setup` or `parda model pull gliner-pii-edge` adds one (49 MB, [knowledgator/gliner-pii-edge-v1.0](https://huggingface.co/knowledgator/gliner-pii-edge-v1.0)); it finds about 3 in 100 values more, mostly unusual names and addresses, and costs tens of milliseconds per new message.
+
+**`parda-pii-edge`** is an India-first fine-tune of it. **Its download is not published yet** (the catalog points at a release that does not exist), so `parda model pull parda-pii-edge` fails until then; `parda model import DIR` installs your own export. It is a GLiNER token-classification model on a 32M-parameter Ettin encoder, small enough to run on any laptop CPU with no GPU and no internet.
 
 - **Training data:** 20,000 synthetic examples (60% Indian, 40% global) across 14 writing styles — Hinglish WhatsApp, KYC forms, tickets, résumés, code, logs and more — with checksum-valid IDs and held-out test names. No real person's data was used. See the [data card](DATA_CARD.md).
-- **Results through parda** (213 hand-written cases, never seen in training; [details](bench/README.md)):
+- **Results with the first version of parda's rules** (213 hand-written cases, never seen in training; [details](bench/README.md)):
 
 | | Base model | **parda-pii-edge** |
 |---|---|---|
@@ -316,12 +351,12 @@ parda's model is **`parda-pii-edge`**, an India-first fine-tune of [knowledgator
 - parda's only network traffic is:
   - forwarding your own AI traffic to the provider you configured (or that the site you're using talks to);
   - downloading the models you ask for, which are SHA-256 pinned.
-- **Fail-closed by default** (`detect.mode = "strict"`): if the model fails or times out, the request is refused instead of being sent unfiltered.
+- **Fail-closed by default** (`detect.mode = "strict"`): what cannot be read is refused, and so is a request whose model run fails or times out, when a model is installed.
 - Logs, events and the dashboard never show values unless you turn on `privacy.log_values` (the dashboard asks you to confirm).
 
 **Limits — please read**
 
-- **No detector is perfect.** Unusual names in long, dense messages can be missed: about 1 in 100 hand-written test cases still leaks one value. Add the people who matter most with `parda rules add-person "Full Name"`; dictionary entries are always masked.
+- **No detector is perfect.** On documents parda had never seen, 6 to 13 of 100 personal values got through (3 to 8 with the model): see [how much it catches](#how-much-it-catches). Add the people who matter most with `parda add "Full Name"`; those are always masked.
 - **Pictures and files** inside requests are not scanned yet.
 - **Typing directly into chat websites and apps** is protected with system-wide interception (beta). The site's own page scripts still see what you type before parda filters network traffic, and only listed AI hosts are covered — not third-party analytics on those pages.
 - **The AI can still infer public facts.** parda hides *your* data, not public knowledge.
@@ -340,9 +375,10 @@ enabled = true            # master switch (parda on / off)
 style = "token"           # "token" → [NAME_1] … | "surrogate" → realistic stand-ins
 
 [detect]
-mode = "strict"           # strict: refuse if the model fails · fast: rules only
-model = "parda-pii-edge"  # or "default" (base model) or "none"
-packs = ["global", "india", "us_uk", "secrets"]
+mode = "strict"           # strict: refuse if an installed model fails · fast: go on without it
+names = true              # the built-in name detector
+model = "default"         # used once installed; "none" never
+packs = ["global", "india", "us_uk", "secrets", "world"]
 
 [detect.actions]          # per kind: redact (default) | block | warn | ignore
 Secret = "block"
@@ -353,23 +389,23 @@ anthropic_upstream = "https://api.anthropic.com"   # where filtered requests go
 openai_upstream = "https://api.openai.com"
 ```
 
-Full reference: [docs/configuration.md](docs/configuration.md). Every option is also in the dashboard's Settings tab.
+Change any of it with `parda config set detect.dates on` (`parda config list` shows every setting). Full reference: [docs/configuration.md](docs/configuration.md). The common ones are also in the dashboard's Settings tab.
 
 ---
 
 ## Commands
 
 ```text
-parda                      # in a terminal: the dashboard (else this help)
-parda setup | doctor | status | tui [--dump] | on | off | stop
-parda redact | restore | scan [TEXT|-] [--scope S] [--json]
-parda paste-safe
-parda rules show | edit | add-person NAME | allow TERM
-parda model list | pull ID | use ID | import DIR
-parda vault stats | wipe [--scope S] | reset
-parda service install | uninstall | status
-parda env claude | codex | openai
-parda daemon
+Everyday      parda · parda protect · apps · on · off · run CMD · check TEXT · add NAME · allow TERM
+Running it    parda start · stop · restart · status · doctor · logs [-f] · unprotect
+Text          parda redact | restore | scan [TEXT|-] [--scope S] [--json] · paste-safe
+Full control  parda config list | get | set | unset | edit
+              parda rules show | edit | add-person NAME | allow TERM
+              parda model list | pull ID | use ID | import DIR
+              parda vault stats | wipe [--scope S] | reset
+              parda service install | uninstall | status
+              parda intercept on | off | status · parda ca create | install | uninstall | status
+              parda env TOOL | list · parda completions SHELL · parda daemon
 ```
 
 ---
@@ -390,22 +426,22 @@ Rust 1.89+ (edition 2024). See [CONTRIBUTING.md](CONTRIBUTING.md).
 | Crate | Role |
 |---|---|
 | `parda-core` | entity kinds, findings, configuration, validators |
-| `parda-detect` | dictionary and rule tiers |
+| `parda-detect` | dictionary, rules and the built-in name detector |
 | `parda-ml` | model catalog, verified downloads, GLiNER runtime (vendored `gline-rs`, patched) |
 | `parda-vault` | encrypted mapping store, key storage, tag and stand-in generators |
 | `parda-engine` | detect → policy → tag → self-check → restore, caches, streaming restorer |
-| `parda-proxy` | agent API proxy (Anthropic, OpenAI Chat, OpenAI Responses) |
+| `parda-proxy` | agent API proxy (Anthropic, OpenAI, Gemini and compatible services) |
 | `parda-intercept` | system-wide HTTPS interception for AI hosts (beta) |
 | `parda-wire` | shared body decoding, SSE parsing, JSON-fragment restore and the URL guard |
 | `parda-clip` | clipboard watcher, paste-safe, hotkey |
 | `parda-ipc`, `parda-daemon` | local socket protocol, the background daemon, login service |
 | `parda-tui`, `parda-cli` | dashboard and the `parda` command |
 | `parda-bench` | golden-corpus evaluation, latency and load tests, mock AI server |
-| `training/` | synthetic data generator, fine-tuning, ONNX export (Python) |
+| `training/` | synthetic data generator, fine-tuning, ONNX export, the name tables (Python) |
 
 ## Roadmap
 
-One-step setup (`parda` sets up the certificate and interception itself) · interception hardening for more sites · INT8 model (3× smaller and faster, needs an ONNX Runtime upgrade) · images and PDFs · more providers (Gemini, Bedrock) · native-script names (Devanagari, Tamil, Bengali …).
+A published build of `parda-pii-edge` · INT8 version of it (needs an ONNX Runtime upgrade) · images and PDFs · checking interception on macOS and Windows with every site · PowerShell wrappers for `parda protect`.
 
 ## License
 

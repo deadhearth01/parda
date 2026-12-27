@@ -47,7 +47,44 @@ Every structured identifier kind (Aadhaar, PAN, GSTIN, UPI, IFSC, cards, IBAN, p
 secrets …) has recall and precision 1.0 in all three rows: the rule tier validates checksums and
 shapes, the model is only needed for names and addresses.
 
-## Latency — Apple M4, CPU
+These rows were measured with the first version of the rules, before the built-in name detector. With
+it (all 256 cases, 4-core cloud VM): no model 0.995 zero-leak at 0.07 ms per case, `gliner-pii-edge`
+1.000 at 5.8 ms, `gliner-pii-small` 1.000 at 11 ms. The rules were tuned with this corpus in view, so
+trust the next section more.
+
+## Public data sets
+
+`examples/dataset.rs` measures, label by label, how much of a labelled data set gets past parda:
+
+```bash
+cargo run --release -p parda-bench --example dataset -- FILE.jsonl none -
+# one case per line: {"text": "…", "spans": [[start, end, "label"], …]}   (byte offsets)
+```
+
+Held-out documents: 6,000 of the test split of
+[nvidia/Nemotron-PII](https://huggingface.co/datasets/nvidia/Nemotron-PII) (CC BY 4.0) and the 5,000 of
+the validation split of
+[gretelai/gretel-pii-masking-en-v1](https://huggingface.co/datasets/gretelai/gretel-pii-masking-en-v1)
+(Apache-2.0). Other parts of both were used to improve the rules; these were not looked at. A value
+counts as hidden when at least 80 % of its letters and digits were replaced.
+
+| Values hidden, no model | Nemotron: v0.1 rules → now | Gretel: v0.1 rules → now |
+|---|---|---|
+| Names | 0 → 93.7 % | 0 → 96.2 % |
+| E-mail, phone, address, postcode | 75.3 → 96.8 % | 45.1 → 88.8 % |
+| Government, health, vehicle IDs | 32.3 → 97.4 % | 24.8 → 90.2 % |
+| Cards, accounts, CVV, PIN | 21.6 → 95.2 % | 43.9 → 93.0 % |
+| Accounts and devices | 31.1 → 85.1 % | 27.3 → 72.2 % |
+| All of these | 30.7 → 93.6 % | 26.2 → 87.4 % |
+| Replaced without a label, per 1,000 words | 0.12 → 0.69 | 0.72 → 4.62 |
+
+On the first 450 documents of each, with `gliner-pii-edge`: v0.1 61.2 % and 45.8 %, now 96.8 % and
+91.6 %, at a median of 37 to 96 ms per document instead of 0.2 ms.
+
+Not counted, because parda does not hide them by default: dates, companies, occupations, cities,
+states and countries on their own, gender, religion, language and the like.
+
+## Latency — Apple M4, CPU, first version of the rules
 
 | Step | p50 | p95 |
 |---|---|---|

@@ -557,9 +557,9 @@ impl Scan<'_> {
             && validators::luhn(whole(3).as_str())
         {
             hits.push((g.end[2], K::NationalId, 0.7, &["sin", "social insurance"]));
-        } else if g.len(0) == 11 && checks::tckn(&whole(1)) {
-            hits.push((g.end[0], K::NationalId, 0.7, ID));
-        } else if g.len(0) == 15 && checks::insee(&whole(1)) {
+        } else if g.len(0) == 11 && checks::tckn(&whole(1))
+            || g.len(0) == 15 && checks::insee(&whole(1))
+        {
             hits.push((g.end[0], K::NationalId, 0.7, ID));
         } else if lens(&[1, 2, 2, 2, 3, 3, 2]) && checks::insee(&whole(7)) {
             hits.push((g.end[6], K::NationalId, 0.9, ID));

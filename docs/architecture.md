@@ -36,7 +36,8 @@ parda is one binary. `parda daemon` is a long-running process that owns everythi
 redact_many(texts, scope)
   for each text: split into fragments (paragraph → line → sentence → word, ≤ 2000 bytes)
   for each fragment: detection cache (BLAKE3 of fragment + rules epoch)
-      miss → T0 dictionary + T1 rules (µs)
+      miss → T0 dictionary + T1 rules + built-in names (µs; `parda-detect::{rules,names}`, one pass each,
+             texts over 128 KB in parallel)
            + T2 model for every unseen fragment, batched on the ML worker thread
              (budget = detect.ml_timeout_ms per 4 KiB of new text; late results still fill the ML cache)
            → absorb names inside e-mails/URLs → merge (dictionary > validated rule > model > plain rule,
@@ -46,7 +47,9 @@ redact_many(texts, scope)
   surrogates from the vault index; new ones are generated deterministically and stored before use
 ```
 
-`strict` mode refuses the request when the model fails or times out; `fast` mode continues with T0 + T1 and does not cache that result, so the next request gets another chance at the model.
+Whole texts already rendered are kept too (LRU, 32 MB), so an agent that resends its conversation costs a lookup per message. The built-in names read `data/lexicon.bin` (149,000 words, a perfect-hash table) and `data/name_shape.bin` (a hashed letter n-gram classifier), both made by `training/namelex/build.py`. Pasted tables (`parda-detect::table`) are read column by column, the header serving as each cell's label.
+
+A model that is not installed is covered by the built-in names. With one installed, `strict` mode refuses the request when it fails or times out; `fast` mode continues with T0 + T1 and does not cache that result, so the next request gets another chance at the model.
 
 ## Surrogates
 
@@ -59,13 +62,15 @@ The seed of a surrogate is `HMAC(vault key, scope ‖ kind ‖ normalised value)
 
 ## Restore
 
-Per scope, an Aho-Corasick automaton over all surrogates (leftmost-longest, ASCII case-insensitive) finds word-bounded occurrences; if the longest one sits inside a bigger word, a shorter surrogate at the same position is tried. The real value is re-cased to match what the model wrote. The streaming `StreamRestorer` emits everything except the longest tail that could still become a surrogate; for any chunking its output equals the non-streaming restore (property-tested).
+Per scope, an index over all surrogates by their first word (updated in place; longest match first, ASCII case-insensitive) finds word-bounded occurrences; if the longest one sits inside a bigger word, a shorter surrogate at the same position is tried. The real value is re-cased to match what the model wrote. The streaming `StreamRestorer` emits everything except the longest tail that could still become a surrogate; for any chunking its output equals the non-streaming restore (property-tested).
 
 ## Proxy
 
 - Guards: `Host` must be loopback (DNS rebinding); requests with an `Origin` header are refused unless allow-listed (browser CSRF). No CORS headers are sent.
 - Requests to `/v1/messages` (and `count_tokens`, `batches`), `/v1/complete`, `/v1/chat/completions`, `/v1/completions`, `/v1/embeddings`, `/v1/responses` (and its side endpoints) and `/v1/conversations` are rewritten (the body must be a JSON object; decoding, parsing and redaction run on a blocking thread). Other paths pass through only if their body holds no text; a body with text on an unknown path is refused unless the path is listed in `proxy.passthrough_paths` (forwarded unfiltered, with a warning event per request).
 - Every redactable string of a request is collected by a provider walker and redacted in one engine batch (one model call), then written back. `thinking` / `redacted_thinking` blocks (signed) and unknown block types are never modified.
+- The Gemini API (`/v1beta/models/…:generateContent`, `:streamGenerateContent`, `:countTokens`) and named services (`/groq/v1/…`, `parda-core::providers`) go through the same walkers. A WebSocket upgrade gets `426`.
+- API calls caught by interception arrive as `/@host/…` with a secret header made anew for every run, and go to that host.
 - Responses: JSON bodies are restored; SSE streams are parsed event by event and each content block / choice / output item gets its own stream restorer, flushed with a synthetic delta just before its stop/done event. Upstream errors are passed through with their strings restored.
 
 ## Daemon and IPC
