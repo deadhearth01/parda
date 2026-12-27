@@ -252,7 +252,10 @@ fn surrogate_echo_in_input_gets_its_own_mapping() {
 
 #[test]
 fn reload_rules_changes_detection() {
-    let (_d, e) = engine();
+    // Only the dictionary: the built-in name detector finds him by itself.
+    let mut c = rules_only_config();
+    c.detect.names = false;
+    let (_d, e) = engine_with(c, None);
     assert_eq!(
         e.redact("Meet Zubin Wadia", "global").unwrap().text,
         "Meet Zubin Wadia"

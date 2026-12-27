@@ -1,0 +1,133 @@
+# Common names and spelling variants missing from the other lists.
+# "@ first" / "@ last" start a block. Written by hand for parda.
+@ first
+chintu pintu golu babloo guddu munni pinky bunty monty chotu tinku sweety gudiya bittu chinki minki pappu raju kittu appu ammu chinnu titu bholu
+aaditya aadhya aakash aarav aarti aaryan aashish aayush abdul abhay abhijeet abhijit abhilash abhimanyu abhinav abhiram achal achyut adarsh adil aditi
+aditya advait advik afreen afroz aftab agastya ahaan ahana aishwarya aiyana ajeet ajit akanksha akash akbar akhila akhilesh akshara akshat akshay akshita
+alia aliya alka amala aman amandeep amar amardeep amarjeet amarnath ameen ameer ameya amey amina amir amisha amita amitabh ammar amogh amol amrit amrita
+amritpal amruta anagha anamika ananya anant anany anaya aneesh angad anika aniket aniruddh aniruddha anirudh anisha anishka anita anjana anjali anjan anju
+ankit ankita ankur ankush anmol annapurna annu ansh anshika anshul anshuman anubhav anuja anup anupama anuradha anurag anusha anushka anvi anwar aparajita
+aparna apoorva apurva aradhana aradhya archana archit arham arhaan arif arindam arjit arjun armaan arnab arohi arpan arpit arpita arshad arsalan arshdeep
+arun aruna arundhati arushi arvind arvinder arya asad aseem asfaq ashfaq ashika ashima ashish ashok ashraf ashutosh ashwani ashwin ashwini asif asim aslam
+asmita athar atharv atharva atif atishay atul avani avantika avinash avni avneet ayaan ayan ayesha ayushi ayush ayushman azad azhar azim babita babli
+badal bajrang balaji balakrishna balbir baldev balendra balraj balram balwant balwinder banti barkha basant basavaraj bhagat bhagwan bhagyashree bhairavi
+bhanu bharath bharati bharathi bhargav bhargavi bhaskar bhaumik bhavana bhavesh bhavik bhavika bhavin bhavna bhavya bhawna bheem bhola bhumika bhupendra
+bhupesh bhupinder bhushan bhuvan bhuvana bhuvaneshwari bikram bilal binay bindiya bindu binod bipin birendra bishal bismillah brij brijesh chaitali chaitanya
+chaitra champa chanchal chandan chandni chandra chandrakala chandrakant chandramohan chandrashekar chandrashekhar chandrika charan charu charulata chaya
+cheenu chetan chetana chhaya chinmay chinmayi chintan chirag chirayu chitra daksh daksha daljeet damini damodar darpan darshan darshana darshini dayanand
+debashish debasis debjani deboshree deepa deepak deepali deepanshu deepansh deependra deepesh deepika deepthi deepti dev devansh devanshi devashish
+devendra devesh devi devika devraj dhananjay dhanashree dhanush dharam dharmendra dharmesh dharmik dheeraj dhiraj dhriti dhruv dhruvi digvijay dilawar
+dileep diljit dilip dimple dinesh dinkar dipak dipali dipankar dipika dipti disha divya divyanka divyansh divyanshi divyanshu durgesh dushyant dwarka ekta
+esha eshaan eshwar faisal faizan faizal falguni farah fardeen farhan farhana farida farooq farzana fatema fatima fauzia feroz firdaus firoz gagan gagandeep
+gajanan gajendra ganapathi ganesh ganga gargi garima gaurang gaurav gauravi gauri gautam gautami gayathri gayatri geet geetanjali geeta geetha geetika ghanshyam
+ghazala girija girish gitanjali gokul gopal gopalakrishnan gopi gopika gopinath gourav govardhan govind gowri gowtham gulshan gunjan guneet gurdeep gurjeet
+gurmeet gurpreet guru gurvinder habib hafiz haider hameed hamid hamza hanif hanuman hardeep hardik hargobind hari haridas harikrishnan harini harish
+harishchandra harivansh harjeet harjinder harjot harleen harman harmeet harpal harpreet harsh harsha harshad harshada harshal harshini harshit harshita
+harshvardhan harvinder hasan haseeb hashim hasina hema hemalatha hemang hemangi hemant hemanth hemlata hetal hidayat himani himanshi himanshu hina hiral
+hiren hitendra hitesh hridaya hrithik hritik hrishikesh huma humayun hussain ibrahim iqbal imran imtiaz inayat inder inderjeet indira indra indrajit
+indrani indu indumathi irfan isha ishan ishaan ishani ishanvi ishika ishita ishwar ishwari ismail jagadeesh jagadish jagannath jagat jagdeep jagdish jagjit
+jagmohan jagriti jahnavi jaideep jaidev jaimin jaishree jaiveer jalaj jamal jameel jamuna janaki janardhan janhvi janki jasbir jaskaran jasleen jasmeet
+jaspal jaspreet jasveer jaswant jaswinder jatin javed jaya jayaram jayant jayanta jayanth jayanthi jayanti jayashree jayashri jayesh jayesha jaywant
+jeetendra jeevan jeevika jhanvi jharna jigar jignesh jigyasa jitendra jithin jitin jivika joginder jogendra jugal juhi jyothi jyotika jyotsna kabeer kabir
+kailash kairav kajal kalpana kalpesh kalyani kamal kamala kamalesh kamalini kamalpreet kamini kamlesh kamna kanchan kanika kanishk kanishka kanta kanwaljeet
+kapil karan karanbir karishma karthik karthika karthikeyan kartik kartikeya karuna karunakaran kashif kashish kashvi kaushal kaushalya kaushik kaustubh kaveri
+kavin kavish kavita kavitha kavya kedar ketaki ketan khalid khushboo khushbu khushi kinjal kirit kirti kirthi kishan kishor kishore komal koushik kripa
+krish krishan krishna krishnakumar krishnamurthy krishnan krishnaveni kriti kritika krunal kshitij kuldeep kulwant kulwinder kumaran kumud kunal kundan
+kunj kunwar kush kusum lakhan lakshay laksh lakshita lakshmana lakshmi lakshya lalit lalita lalitha lata latha lavanya laxman laxmi leela leelavathi
+leena likith lina lochan lohith lokesh madan madhav madhavan madhavi madhu madhubala madhukar madhulika madhumita madhura madhuri madhusudan
+madhusudhan mahalakshmi maheen mahek maheshwari mahi mahima mahindra mahendra mahesh mahmood maitreyi maitri malavika malhar malini malti mamata mamta
+manas manasa manasi manasvi manav mandar mandeep mandira manek maninder maneesh maneesha mangal mangala mangesh manhar mani manik manikandan manikanta
+manindra manisha manish manjeet manjeera manjit manjot manju manjula manjunath manjusha mannat manohar manoj manpreet mansi mansoor mansukh manvi manya
+manzoor maqsood masood maulik mayank mayur mayura mayuri mayuresh meena meenakshi meenal meera megha meghana meghna mehak mehar mehboob mehmood mehreen
+mehul milan milind minakshi minal mishka misbah mithila mithilesh mithun mohammad mohammed mohan mohana mohd mohini mohit mohsin moin monali monika
+monisha monu moti mridul mrinal mrinalini mrityunjay mrunal mrunali mubarak mudit mugdha muhammad mukesh mukta muktha mukul mukund mumtaz munir munish
+munna muralidhar muralidharan muskan muthu mustafa mythili nabeel nadeem nadim naga nagarjuna nagesh nagma nakul naman namita namrata nand nandan nandini nandita nandkishore
+naresh nargis narayan narayana narendra naren narottam naseem naseer nasir nasreen natasha natraj naveed naveen navdeep navin navjot navneet navya nawaz
+nayan nayana nazia neelam neelesh neelima neel neena neeraj neeraja neeru neeta neethu neetu neha nehal nidhi niharika nihal nikhat nikhil nikhila nikita
+nikunj nilanjan nilanjana nilesh nilima nimisha niraj niranjan nirav nirmal nirmala niroop nirupama nisar nischal nisha nishad nishant nishanth nishi
+nishit nishita nishtha nitesh nithin nithya nithyanand nitika nitin nitish nitu nityanand nivedita niyati noor nupur nusrat omkar omprakash pallav pallavi
+panchali pankaj pankhuri paras parag paramjeet paramjit paresh pari paridhi parineeta paritosh parmar parminder parmeet parmod parnika parth partha
+parthiv parul parvati parvathi parveen parvez pavan pavani pavithra pawan payal phanindra piyali piyush poonam poornima prabha prabhakar prabhakaran
+prabhat prabhjot prabhu prabir prachi pradeep pradip pradnya pradyumna praful prafulla pragati pragya prahlad prajakta prajwal prakash prakriti pramila
+pramod pranab pranali pranav pranavi pranay praneet praneeth pranita pranjal prasanna prasanth prasenjit prashant prashanth prasoon prateek prateeksha
+pratham prathamesh prathap prathibha pratibha pratik pratiksha pratima pratyush praveen praveena pravin preet preetam preethi preeti preetika preksha
+prerana prerna preyansh prisha pritam prithvi prithviraj priti pritika pritish priya priyam priyamvada priyanka priyansh priyanshi priyanshu punam puneet punit
+purnima purushottam purva purvi pushkar pushpa pushpendra pushpraj raakhi rachana rachit rachna radha radhakrishnan radhika radheshyam raghav raghavendra raghu raghunath
+raghuram raghuveer rahul rahila rahim raheem raima rajan rajani rajashekar rajashree rajat rajeev rajendra rajender rajesh rajeshwari rajinder rajiv
+rajkumar rajkumari rajlakshmi rajnish rajneesh rajshree rajvir rajveer rakesh rakhi ram raman ramana ramanand ramanathan ramanuj ramaswamy ramchandra ramesh
+rameshwar ramkumar ramnath ramprasad rampal ramya ranbir randeep randhir rangarajan ranganath rani ranjan ranjana ranjeet ranjeeta ranjit ranjitha ranveer rashi rashid
+rashmi rashmika ratan rathi ratna ratnakar raunak ravikant ravikiran ravikumar ravinder ravindra ravish ravishankar raza razia reema reena reeta rehan
+rehana rehman rekha renu renuka resham reshma reva revathi revathy riddhi riddhima ridhima rijul rimi rimjhim rinki rinku ripudaman rishab rishabh rishi rishika rishit
+rita ritesh rithika rithvik ritik ritika ritu rituparna ritvik riya riyaz rizwan rohan rohini rohit rohith roma romila ronak roopa roopali roshan roshni
+roshini rubina ruchi ruchika ruchir ruchita rudra rudransh ruhi rukhsana rukmani rukmini rupa rupal rupali rupesh rupinder rushikesh rutuja rutvik
+sachin sachit sadaf sadashiv sadhana sadhna sadiq sagar sagarika sahana sahil sai saif saina saira sajal sajid sakina sakshi salim salma salman saloni samar samarth
+sambhav sameer sameera samikshya samiksha samir samira sampada sampat samyak samyukta sana sanaya sandeep sandesh sandhya sandip sandya sangam sangeet
+sangeeta sangeetha sangita sangram sanika saniya sanjana sanjay sanjaya sanjeev sanjeevani sanjib sanjit sanjiv sanjivani sanjog sanju sanket sankalp sankar
+sanskriti sanskar santanu santhosh santosh sanvi sanya sapna saquib sarala sarang saraswati saraswathi sarath sarita sarfaraz sarika sarla sarmistha
+sartaj sarthak sarvesh sasikala sasikumar satish sathish sathya satinder satnam satpal satvik satwik satyajeet satyajit satyam satyanarayana satyendra saubhagya saumya
+saurabh saurav savita savitha savitri savitribai sayali sayed seema sejal senthil sevanti shabana shabbir shabnam shagun shahbaz shaheen shahid shahida
+shahnawaz shahnaz shahrukh shaila shailaja shailendra shailesh shaista shakeel shakti shakuntala shalaka shalini shaloo shama shambhavi shambhu shamim
+shamita shamsher shanaya shankar shantanu shanthi sharad sharada sharadha sharat sharath sharmila sharmistha sharvari shashank shashi shashikala
+shashikant shashwat shaurya sheela sheetal shefali shehnaz shekhar shibani shikha shilpa shilpi shireen shirish shiv shiva shivakumar shivam shivangi
+shivani shivansh shivanshi shivaraj shivendra shivesh shivraj shobha shobhana shobhit shoaib shradha shraddha shravan shravani shravya shreeya shreya
+shreyansh shreyas shreyasi shriram shrikant shrinivas shristi shrishti shriya shruthi shruti shubha shubham shubhangi shubhankar shubhi shubhra shulka
+shweta shwetha shyam shyama shyamal shyamala siddarth siddesh siddhant siddharth siddhesh siddhi siddhartha sidharth simran simranjeet sita sivakumar
+siya smita smitha smriti sneha snehal snehlata soham sohail sohan sohini solanki somesh somnath sonakshi sonal sonali sonam sonia sonu soorya souvik
+sourabh sourav sowmya soumya spandana sravani sravanthi sreedhar sreeja sreejith sreekanth sreelakshmi sreenivas sreenath srestha sridevi sridhar srihari srijan srijita srikant
+srikanth srikrishna srilatha srinath srinidhi srinivas srinivasa srinivasan sriram srishti srivatsa stuti subash subbaiah subbarao subhash subhashini
+subhankar subhasish subodh subramani subramanya subrata suchitra sudarshan sudeep sudesh sudha sudhakar sudhanshu sudhir sudheer sudip sudipta suhail suhana
+suhani suhas suhasini sujata sujatha sujay sujeet sujit sukanya sukhbir sukhdev sukhjeet sukhpreet sukhwinder sukriti sulabha sulakshana sulekha
+sultan suman sumana sumanth sumathi sumedha sumeet sumit sumitra sunaina sundar sundari sundaram suneel suneeta suneetha sunidhi sunil sunita sunitha sunny suparna
+supreet supriya surabhi suraj surbhi surekha surender surendra suresh suresha surinder surjit surya suryakant suryansh sushant sushil sushila sushma sushmita
+suvarna swagata swaminathan swapna swapnil swaraj swara swarna swarnali swathi swati sweta swetha syed tabassum tahir tahira taimur tamanna tanay tanish
+tanisha tanishk tanishka tanmay tanmayi tanu tanuj tanuja tanushree tanusri tanvi tanveer tanvir tanya tapan tapas tapasya tara taran tariq tarun taruna
+tasneem tejal tejas tejashree tejaswi tejaswini tejinder thamarai tilak trilok tripti trisha trishna trishul triveni tulika tulsi tushar twinkle uday
+udaya udit uma umang umar umesh unnati upasana upendra urmi urmila urvashi usha usman utkarsh utkarsha utpal uttam uttara vaibhav vaibhavi vaidehi vaidik vaishali
+vaishnav vaishnavi vandana vanita vanitha vanshika varad varalakshmi vardhan varsha varshini varun vasant vasanta vasanth vasanthi vasudev vasudha vasundhara
+vasuki vedansh vedant vedika veena veer veera veerendra venkat venkata venkataraman venkatesan venkatesh venkateswara venkateswaran venkatesha venkatraman venu venugopal
+vibha vibhor vibhuti vidhi vidhya vidisha vidit vidya vidyut vighnesh vihaan vijay vijaya vijayalakshmi vijayan vijayendra vijender vijendra vikas vikash
+vikram vikramaditya vikrant vimal vimala vinay vinaya vinayak vineet vineeta vineetha vineeth vinit vinita vinod vinodini vinoth vipin viplav vipul viraj
+virat virender virendra vishakha vishal vishesh vishnu vishnupriya vishrut vishvas vishwa vishwajeet vishwajit vishwanath vishwas vismaya vivan vivek
+viveka vrinda vyom waheed wasim yadvendra yakub yamini yami yash yasha yashaswi yashaswini yashika yashoda yashodhara yashraj yashwant yaseen yasin yasmeen
+yasmin yatharth yatin yogendra yogesh yogeshwar yogi yogita younus yudhishthir yug yugal yukta yukti yusuf yuvan yuvraj zafar zaheer zahid zahir zahra
+zaid zain zainab zaira zakir zara zareen zarina zeba zeenat zeeshan zishan ziya zoya zubair zubaida zubeda
+mike steve dave jeff greg chris matt andy tony joey johnny jimmy bobby tommy sammy benny danny kenny ronny larry barry gary terry jerry
+liz beth katie kate cathy kathy cindy debbie sandy mandy becky vicky nancy betty jenny penny molly polly sally holly emma olivia ava sophia isabella mia amelia harper evelyn
+abigail ella scarlett aria layla chloe zoey nora lily eleanor hannah lillian addison aubrey ellie stella natalie zoe leah hazel violet savannah audrey brooklyn bella claire skylar lucy
+liam noah oliver elijah william lucas benjamin mason ethan alexander sebastian mateo samuel owen theodore aiden wyatt dylan luke gabriel isaac jayden levi
+julian leo ezra hudson lincoln thomas charles christopher jaxon maverick josiah isaiah andrew elias joshua nathan caleb adrian miles eli nolan christian aaron cameron ezekiel colton luca landon
+hunter jonathan santiago axel easton cooper jeremiah angel roman connor jameson dominic everett brooks xavier kai jose parker adam jace kayden carson
+ahmed mohamed mahmoud youssef mariam aisha abdullah abdulrahman khaled omar ali hassan hussein fatimah khadija layla salma nour yasmin
+chinedu chiamaka chukwuemeka emeka ngozi adaeze obinna ifeanyi nneka oluwaseun oluwatobi temitope funmilayo babatunde adebayo folake kwame kofi ama akosua wanjiru njeri kamau otieno achieng
+thabo sipho nomsa lerato themba zanele bongani
+wei ming xiaoming xiaoli jing jun hui yan ying fang min lei tao qiang yong jie hiroshi takeshi kenji yuki sakura haruto yui aoi hina ren sora akira naoki daiki kaito
+minjun seojun jiwoo seoyeon minji jisoo hyun jihoon sungmin yuna soyeon
+linh trang huong thuy phuong nguyet hieu duc quang tuan dung hung
+@ last
+aggarwal agarwal agrawal ahlawat ahluwalia ahuja aiyar akhtar alam ansari antony anand apte arora arya asthana athawale awasthi babu bachchan badhe bagchi bahl bairagi
+bajaj bajpai bajwa bakshi balakrishnan balan balasubramanian balasubramaniam banerjee banerji bansal bapat barman barua basak basu batra bawa bedi behera benegal
+bhagat bhagwat bhandari bharadwaj bhardwaj bhargava bhasin bhaskar bhat bhatia bhatnagar bhatt bhattacharya bhattacharjee bhattacharyya bhave bhonsle bhosale bhosle
+bhowmick bhowmik bhutani bidkar birla biswal biswas bora borah borkar brahmbhatt buch chacko chadda chadha chahal chakraborty chakrabarti chakravarthy chakravarti
+chanda chandel chandra chandran chandrasekaran chandrasekhar chatterjee chatterji chaturvedi chaubey chaudhari chaudhary chaudhry chaudhuri chauhan chavan chawla chettiar chhabra
+chopra choudhary choudhury chougule chowdhury chugh contractor dahiya dalal dalmia dalvi damani damle dandekar dani dange daruwala das dasgupta dash datta dave
+deol deo desai deshmukh deshpande devgan dewan dhaliwal dham dhar dharia dhawan dhillon dhingra dhoni dhumal dighe dikshit diwan dixit dogra doshi dubey dugar duggal durai
+dutt dutta dwivedi easwaran elango fadnavis fernandes gadgil gadkari gaekwad gaikwad gala gandhi ganguly garg gavaskar gawande ghatak gharat ghose ghosh ghoshal gill goel gogoi
+gokhale gole gond gonsalves goswami goud gowda goyal gowdar grewal grover guha gujral gulati guleria gulzar gupte gupta gurjar gurnani halder handa hans hasija hazarika hegde
+hingorani hiremath hooda hora iyengar iyer jadeja jadhav jaggi jagtap jain jaiswal jaitley jalan jamwal jana jangid jangir jariwala jasani javadekar jayaraman jha jhaveri jindal
+jog johar joglekar joshi juneja kadakia kadam kaif kakade kakkar kale kalita kalra kamat kamath kamble kanda kandpal kannan kanojia kapadia kapoor kapur
+karmakar karnik karve kasliwal kashyap kataria kateel kathuria katiyar katoch kaul kaur kaushik kelkar keshri khaitan khandelwal khanna khare khatri khatun khattar kher khosla khurana kidwai kohli
+kondapalli konduru kori kothari koul krishnamoorthy krishnamurthy krishnaswamy kshirsagar kulkarni kumaran kumbhar kundu kunte kuriakose kurien kurup kushwaha kutty lad lahiri lakhani lakhotia lakshmanan lal lalwani
+lamba lele limaye lodha lodhi lohia luthra madan madaan magar mahadevan mahajan mahale mahanta mahapatra maharaj maheshwari mahto majhi majithia majumdar majumder makhija
+malakar malhotra malik malpani mandal mane manjrekar mankad mann manoharan marathe marwah masand master mathew mathur maurya mazumdar mazumder meena meghwal mehndiratta
+mehra mehrotra mehta menon merchant mhatre minhas mirza mishra misra mistry mitra mittal modak modi mohan mohanty mohapatra mokashi monga more moily mudaliar mukherjee mukherji mukhopadhyay mundhra munjal murthy murugan murugesan
+nadar nadkarni nagar nagpal nagrani nahar naidu naik nair nambiar namboodiri nanda narang narayan narayanan narula nath natarajan nayak nayar neelakantan negi nehra nigam nikam
+ojha oberoi oak pachauri padhi padhy padmanabhan pai pal palit panchal pande pandey pandit pandya panicker panigrahi panikkar panja pannu pansare pant paranjape parashar
+parekh parida parikh parmar parthasarathy passi paswan patel pathak patil patkar patnaik pattnaik patra patwardhan paul pawar pendse perumal phadke phadnis phukan pillai pingle poddar podar
+ponnusamy poojary poonawalla pradhan prajapati prakash prasad puranik purohit puri qureshi rabari radhakrishnan raghavan raghunathan rahane rahman rai raina raj raja rajagopal rajagopalan
+rajan rajput raju rajwade ramachandran ramakrishnan raman ramanathan ramanujam ramaswamy ramesh ramnani rana ranade randhawa ranganathan rao rastogi rathi rathod rathore rattan raut raval ravichandran rawal rawat ray
+reddy rege rohatgi roy roychowdhury rungta sabharwal sabnis sachdev sachdeva saha sahni sahoo sahu saini saigal sainath salunkhe salvi samal samant samanta samuel sane sangma santra sanyal
+sardesai sarin sarkar sarma sastri satam sathe sawant saxena sehgal sen sengupta seshadri sethi sethuraman shah shaikh shankar shanmugam sharma shastri shaw sheikh shekhar shelke shenoy
+shergill sheth shetty shinde shirke shirodkar shivakumar shroff shukla siddiqui sidhu sikarwar sikka singh singhal singhania singhvi sinha sinhal sircar sisodia sivaraman sodhi solanki soman somani sondhi soni sood srinivasan
+srivastav srivastava subramaniam subramanian subramaniyan sundaram sunder sur suri suryavanshi swain swaminathan swamy taneja tandon tanwar tare tawde tendulkar tewari thakkar thakker thakur thakore thapa thapar thomas
+tiwari tiwary tomar toppo tripathi tripathy trivedi tyagi uppal uthappa vaidya vaidyanathan vaishnav varghese varma varshney vasudevan vaswani vaz velu venkataraman venkatesan venugopal verma vij vijayan virk vishwakarma viswanathan vohra vora vyas
+wadhwa wadia wagh waghmare wagle walia wankhede warrier yadav yagnik yeole zacharia zaveri

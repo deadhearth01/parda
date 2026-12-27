@@ -6,7 +6,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use parda_core::{Action, Config, Detection, EntityKind, MlDetector, Mode, Source, Span, Style};
-use parda_detect::{AllowList, Detector, DictionaryDetector, RuleDetector, RulesFile};
+use parda_detect::{
+    AllowList, Detector, DictionaryDetector, NameDetector, RuleDetector, RulesFile,
+};
 use parda_vault::surrogate::{SurrogateGen, apply_case, token};
 use parda_vault::{Store, open_vault};
 use parking_lot::{Mutex, RwLock};
@@ -16,6 +18,7 @@ use crate::cache::{self, DetCache};
 use crate::fragment::{DEFAULT_MAX_FRAGMENT_BYTES, ml_windows};
 use crate::index::ScopeIndex;
 use crate::ml::MlWorker;
+use crate::rendered::{Cached, RenderCache};
 use crate::resolve::{Item, flatten, resolve};
 use crate::restore::{Entry, RestoreTable, case_insensitive};
 use crate::stream::StreamRestorer;
@@ -165,6 +168,7 @@ pub(crate) struct Inner {
     detectors: RwLock<Arc<Detectors>>,
     indexes: Mutex<Indexes>,
     cache: DetCache,
+    rendered: RenderCache,
     ml_cache: Arc<DetCache>,
     ml: Option<MlWorker>,
     stats: Mutex<EngineStats>,
@@ -211,6 +215,7 @@ impl Engine {
                     deletions,
                 }),
                 cache: DetCache::new(CACHE_CAPACITY),
+                rendered: RenderCache::default(),
                 ml_cache,
                 ml,
                 stats: Mutex::new(stats),
@@ -242,6 +247,7 @@ impl Engine {
         let next = Detectors::new(d.config.clone(), rules, d.epoch + 1);
         *d = Arc::new(next);
         self.inner.cache.clear();
+        self.inner.rendered.clear();
     }
 
     /// Apply a new configuration (packs, actions, mode, style, budgets, model
@@ -253,6 +259,7 @@ impl Engine {
         let next = Detectors::new(config, d.rules_file.clone(), d.epoch + 1);
         *d = Arc::new(next);
         self.inner.cache.clear();
+        self.inner.rendered.clear();
     }
 
     pub fn stats(&self) -> EngineStats {
@@ -313,7 +320,7 @@ impl Engine {
 
     pub fn restore(&self, text: &str, scope: &str) -> String {
         match self.inner.table(scope) {
-            Some(t) => t.apply(text, None),
+            Some(t) => t.read().apply(text, None),
             None => text.to_string(),
         }
     }
@@ -324,7 +331,9 @@ impl Engine {
     /// value is never put back into something shaped like a URL or query.
     pub fn restore_url_safe(&self, text: &str, scope: &str) -> String {
         match self.inner.table(scope) {
-            Some(t) => t.apply_url_safe(text, None, &mut crate::restore::UrlRun::default()),
+            Some(t) => t
+                .read()
+                .apply_url_safe(text, None, &mut crate::restore::UrlRun::default()),
             None => text.to_string(),
         }
     }
@@ -337,6 +346,7 @@ impl Engine {
     /// vault; call after wiping the vault.
     pub fn forget_scopes(&self) {
         self.inner.indexes.lock().scopes.clear();
+        self.inner.rendered.clear();
         self.inner.touched.lock().clear();
     }
 }
@@ -350,6 +360,68 @@ fn create_private_dir(dir: &std::path::Path) -> Result<()> {
             .map_err(parda_vault::Error::from)?;
     }
     Ok(())
+}
+
+/// Below this many bytes a request is scanned on the calling thread.
+const PARALLEL_BYTES: usize = 128 * 1024;
+
+/// The dictionary, rule and name tiers over `texts[i]` for each `i` in
+/// `todo`. A large request made of many texts (the first turn of a resumed
+/// agent session) is spread over a few threads.
+fn detect_all(
+    det: &Detectors,
+    todo: &[usize],
+    texts: &[&str],
+    rules_only: &(dyn Fn(usize) -> bool + Sync),
+) -> Vec<Vec<Detection>> {
+    let one = |ti: usize| {
+        let text = texts[ti];
+        let mut dets = det.dict.detect(text);
+        dets.extend(det.rules.detect(text));
+        if det.config.detect.names && !rules_only(ti) {
+            dets.extend(
+                NameDetector
+                    .detect(text)
+                    .into_iter()
+                    .filter(|d| !not_a_name(text, d)),
+            );
+        }
+        dets
+    };
+    let bytes: usize = todo.iter().map(|&i| texts[i].len()).sum();
+    let threads = std::thread::available_parallelism()
+        .map_or(1, |n| n.get().min(4))
+        .min(todo.len());
+    if bytes < PARALLEL_BYTES || threads < 2 {
+        return todo.iter().map(|&i| one(i)).collect();
+    }
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let mut out = vec![Vec::new(); todo.len()];
+    let done: Vec<(usize, Vec<Detection>)> = std::thread::scope(|s| {
+        let workers: Vec<_> = (0..threads)
+            .map(|_| {
+                s.spawn(|| {
+                    let mut mine = Vec::new();
+                    loop {
+                        let k = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        let Some(&ti) = todo.get(k) else { return mine };
+                        mine.push((k, one(ti)));
+                    }
+                })
+            })
+            .collect();
+        workers
+            .into_iter()
+            .flat_map(|w| match w.join() {
+                Ok(v) => v,
+                Err(e) => std::panic::resume_unwind(e),
+            })
+            .collect()
+    });
+    for (k, d) in done {
+        out[k] = d;
+    }
+    out
 }
 
 /// Built-in words the model mistakes for people (see `data/not_names.txt`).
@@ -380,7 +452,7 @@ fn not_names() -> &'static NotNames {
 /// A model Person detection that is only festival / food / place /
 /// identifier words ("Aadhaar", "Durga Puja", "Tata Nexon").
 fn not_a_name(text: &str, d: &Detection) -> bool {
-    if d.source != Source::Ml || d.kind != EntityKind::Person {
+    if d.source == Source::Dictionary || d.kind != EntityKind::Person {
         return false;
     }
     let Some(t) = text.get(d.span.start..d.span.end) else {
@@ -443,12 +515,13 @@ struct Rendered {
     placed: Vec<Placed>,
 }
 
-struct Placed {
+#[derive(Clone)]
+pub(crate) struct Placed {
     /// Span of the stand-in in the output.
-    out: Span,
+    pub out: Span,
     /// Span of the real value in the input.
-    input: Span,
-    kind: EntityKind,
+    pub input: Span,
+    pub kind: EntityKind,
 }
 
 /// The words of every input text of a request, for "is this string already
@@ -456,19 +529,23 @@ struct Placed {
 /// requests reuse existing mappings and never ask).
 struct InputWords<'a> {
     texts: &'a [&'a str],
-    /// The scope's restore table before this request. Its stand-ins are
-    /// echo-guarded (every occurrence in the input is being replaced), so a
-    /// new stand-in may reuse them ("Arjun" for "Ravi" in "Ravi Verma").
-    pre: Arc<RestoreTable>,
+    /// The scope's restore table and how many stand-ins it held before this
+    /// request. Those are echo-guarded (every occurrence in the input is
+    /// being replaced), so a new stand-in may reuse them ("Arjun" for "Ravi"
+    /// in "Ravi Verma").
+    table: Arc<RwLock<RestoreTable>>,
+    known: usize,
     /// ASCII-lower-cased word → (text, byte offset) of each occurrence.
     index: std::sync::OnceLock<HashMap<String, Vec<(usize, usize)>>>,
 }
 
 impl<'a> InputWords<'a> {
-    fn new(texts: &'a [&'a str], pre: Arc<RestoreTable>) -> Self {
+    fn new(texts: &'a [&'a str], table: Arc<RwLock<RestoreTable>>) -> Self {
+        let known = table.read().len();
         InputWords {
             texts,
-            pre,
+            table,
+            known,
             index: std::sync::OnceLock::new(),
         }
     }
@@ -514,7 +591,7 @@ impl<'a> InputWords<'a> {
 
     /// Would `s` as a new stand-in also match text the user wrote?
     fn clashes(&self, s: &str) -> bool {
-        !self.pre.contains(s) && self.occurs(s)
+        !self.table.read().contains_before(s, self.known) && self.occurs(s)
     }
 }
 
@@ -576,10 +653,10 @@ enum Check {
 /// `r.placed` and the matches are both sorted by output offset, so this is
 /// one merge walk plus a binary search per bad match.
 fn self_check(table: &RestoreTable, input: &str, r: &Rendered) -> Check {
-    if table.apply(&r.text, None) == input {
+    let found = table.find(&r.text, None);
+    if table.restores_to(&r.text, &found, input) {
         return Check::Ok;
     }
-    let found = table.find(&r.text, None);
     let placed = &r.placed;
     let mut regions: Vec<(Span, EntityKind)> = Vec::new();
     let (mut i, mut j) = (0, 0);
@@ -742,7 +819,7 @@ fn core(tok: &str) -> &str {
 }
 
 impl Inner {
-    pub(crate) fn table(&self, scope: &str) -> Option<Arc<RestoreTable>> {
+    pub(crate) fn table(&self, scope: &str) -> Option<Arc<RwLock<RestoreTable>>> {
         let deletions = self.store.deletions();
         let mut indexes = self.indexes.lock();
         let idx = match self.index_mut(&mut indexes, scope, deletions) {
@@ -753,7 +830,8 @@ impl Inner {
             }
         };
         let t = idx.table();
-        (!t.is_empty()).then_some(t)
+        let empty = t.read().is_empty();
+        (!empty).then_some(t)
     }
 
     /// The in-memory view of `scope`, rebuilt from the vault when rows were
@@ -923,10 +1001,10 @@ impl Inner {
         // `detect.ml_threshold` at runtime takes effect (the final cache is
         // keyed by the config epoch; the ML cache keeps raw model output).
         let threshold = det.config.detect.ml_threshold;
-        for &ti in &misses {
+        let mut found = detect_all(det, &misses, texts, &rules_only);
+        for (k, &ti) in misses.iter().enumerate() {
             let text = texts[ti];
-            let mut dets = det.dict.detect(text);
-            dets.extend(det.rules.detect(text));
+            let mut dets = std::mem::take(&mut found[k]);
             if let Some(text_windows) = windows.get(&ti).filter(|_| ml_required && !ml_skipped) {
                 let mut seen = std::collections::HashSet::new();
                 for w in text_windows {
@@ -975,6 +1053,42 @@ impl Inner {
         Ok((per_text, ml_ms, ml_skipped))
     }
 
+    /// The cached result for `text`, if it still holds: same detector
+    /// configuration (part of the key), no mapping deleted since, and the
+    /// stand-ins added since leave it restoring to exactly this input.
+    fn cached(&self, key: &cache::Key, scope: &str, text: &str) -> Option<Arc<Cached>> {
+        let hit = self.rendered.get(key)?;
+        if hit.touched.elapsed() >= TOUCH_INTERVAL || hit.deletions != self.store.deletions() {
+            return None;
+        }
+        let table = {
+            let indexes = self.indexes.lock();
+            if indexes.deletions != hit.deletions {
+                return None;
+            }
+            indexes.scopes.get(scope)?.table()
+        };
+        let table = table.read();
+        if table.len() == hit.known {
+            return Some(hit);
+        }
+        let found = table.find(&hit.text, None);
+        if !table.restores_to(&hit.text, &found, text) {
+            return None;
+        }
+        let fresh = Cached {
+            text: hit.text.clone(),
+            replaced: hit.replaced.clone(),
+            placed: hit.placed.clone(),
+            warned: hit.warned.clone(),
+            known: table.len(),
+            ..*hit
+        };
+        self.rendered.put(*key, fresh);
+        Some(hit)
+    }
+
+    /// Redact `texts`, reusing what was redacted before.
     fn redact_many(
         &self,
         texts: &[&str],
@@ -982,7 +1096,80 @@ impl Inner {
         scope: &str,
     ) -> Result<Vec<Redaction>> {
         let det = self.detectors.read().clone();
-        let (per_text, ml_ms, ml_skipped) = self.detect(&det, texts, rules_only)?;
+        let tier = |i: usize| rules_only.get(i).copied().unwrap_or(false);
+        let keys: Vec<cache::Key> = texts
+            .iter()
+            .enumerate()
+            .map(|(i, t)| {
+                let what = if tier(i) { "rules" } else { "all" };
+                cache::key(&format!("text\u{0}{what}\u{0}{scope}\u{0}"), det.epoch, t)
+            })
+            .collect();
+        let hits: Vec<Option<Arc<Cached>>> = texts
+            .iter()
+            .zip(&keys)
+            .map(|(t, k)| self.cached(k, scope, t))
+            .collect();
+        let todo: Vec<usize> = (0..texts.len()).filter(|&i| hits[i].is_none()).collect();
+        let mut fresh = if todo.is_empty() {
+            Vec::new()
+        } else {
+            let texts: Vec<&str> = todo.iter().map(|&i| texts[i]).collect();
+            let tiers: Vec<bool> = todo.iter().map(|&i| tier(i)).collect();
+            let keys: Vec<cache::Key> = todo.iter().map(|&i| keys[i]).collect();
+            self.redact_new(&det, &texts, &tiers, &keys, scope)?
+        }
+        .into_iter();
+        let mut reused = 0;
+        let out: Vec<Redaction> = hits
+            .into_iter()
+            .map(|hit| match hit {
+                None => fresh.next().expect("one result per new text"),
+                Some(c) => {
+                    reused += 1;
+                    Redaction {
+                        text: c.text.clone(),
+                        replaced: c.replaced.clone(),
+                        blocked: Vec::new(),
+                        warned: c.warned.clone(),
+                        ml_ms: 0,
+                        ml_skipped: false,
+                        paused: false,
+                    }
+                }
+            })
+            .collect();
+        self.count(&out, reused);
+        Ok(out)
+    }
+
+    fn count(&self, out: &[Redaction], reused: u64) {
+        let mut counts: BTreeMap<String, u64> = BTreeMap::new();
+        let mut sources: BTreeMap<&'static str, u64> = BTreeMap::new();
+        for x in out.iter().flat_map(|r| &r.replaced) {
+            *counts.entry(x.kind.to_string()).or_insert(0) += 1;
+            *sources.entry(source_label(&x.source)).or_insert(0) += 1;
+        }
+        let mut s = self.stats.lock();
+        s.redactions += out.len() as u64;
+        s.cache_hits += reused;
+        for (k, n) in sources {
+            *s.by_source.entry(k.to_string()).or_insert(0) += n;
+        }
+        for (k, n) in counts {
+            *s.entities.entry(k).or_insert(0) += n;
+        }
+    }
+
+    fn redact_new(
+        &self,
+        det: &Detectors,
+        texts: &[&str],
+        rules_only: &[bool],
+        keys: &[cache::Key],
+        scope: &str,
+    ) -> Result<Vec<Redaction>> {
+        let (per_text, ml_ms, ml_skipped) = self.detect(det, texts, rules_only)?;
 
         // Policy first, over everything every tier found: a `block` kind
         // refuses the request wherever it sits (inside a URL too), a `warn`
@@ -1022,22 +1209,25 @@ impl Inner {
         // one) gets its own mapping, so restore cannot confuse the two. It
         // takes part in resolution like any finding, so a partial detection
         // over the echo ("Arjun" of "Arjun Mehta") cannot split it.
-        let pre = idx.table();
+        let table = idx.table();
         let req = Req {
             scope,
             style: det.config.replace.style,
-            input: InputWords::new(texts, pre.clone()),
+            input: InputWords::new(texts, table.clone()),
         };
         let mut keeps: Vec<Vec<Detection>> = Vec::with_capacity(texts.len());
         let mut verdicts = Vec::with_capacity(texts.len());
         for (text, (mut keep, blocked, warned)) in texts.iter().zip(plans) {
-            for f in pre.find(text, None) {
-                keep.push(Detection {
-                    span: Span::new(f.start, f.end),
-                    kind: pre.kind(f.pattern).clone(),
-                    score: 1.0,
-                    source: Source::Dictionary,
-                });
+            {
+                let pre = table.read();
+                for f in pre.find(text, None) {
+                    keep.push(Detection {
+                        span: Span::new(f.start, f.end),
+                        kind: pre.kind(f.pattern).clone(),
+                        score: 1.0,
+                        source: Source::Dictionary,
+                    });
+                }
             }
             keeps.push(keep);
             verdicts.push((blocked, warned));
@@ -1054,7 +1244,7 @@ impl Inner {
                 for (text, keep) in texts.iter().zip(&keeps) {
                     rendered.push(self.render(idx, &req, text, keep.clone())?);
                 }
-                let table = idx.table();
+                let table = table.read();
                 let (mut clean, mut failed) = (true, false);
                 for (i, r) in rendered.iter().enumerate() {
                     match self_check(&table, texts[i], r) {
@@ -1082,18 +1272,29 @@ impl Inner {
                     .into(),
             ));
         };
+        let known = table.read().len();
+        let deletions = rows.deletions();
         drop(indexes);
         drop(rows);
 
         let mut out = Vec::with_capacity(texts.len());
-        let mut counts: BTreeMap<String, u64> = BTreeMap::new();
-        let mut sources: BTreeMap<String, u64> = BTreeMap::new();
-        for (r, (blocked, warned)) in rendered.into_iter().zip(verdicts) {
-            for x in &r.replaced {
-                *counts.entry(x.kind.to_string()).or_insert(0) += 1;
-                *sources
-                    .entry(source_label(&x.source).to_string())
-                    .or_insert(0) += 1;
+        let ml_ok = !det.ml_required() || !ml_skipped;
+        for (i, (r, (blocked, warned))) in rendered.into_iter().zip(verdicts).enumerate() {
+            // A result the model had no part in is not kept: it would be
+            // reused once the model works again.
+            if ml_ok || rules_only[i] {
+                self.rendered.put(
+                    keys[i],
+                    Cached {
+                        text: r.text.clone(),
+                        replaced: r.replaced.clone(),
+                        placed: r.placed,
+                        warned: warned.clone(),
+                        deletions,
+                        known,
+                        touched: Instant::now(),
+                    },
+                );
             }
             out.push(Redaction {
                 text: r.text,
@@ -1104,14 +1305,6 @@ impl Inner {
                 ml_skipped,
                 paused: false,
             });
-        }
-        let mut s = self.stats.lock();
-        s.redactions += texts.len() as u64;
-        for (k, n) in sources {
-            *s.by_source.entry(k).or_insert(0) += n;
-        }
-        for (k, n) in counts {
-            *s.entities.entry(k).or_insert(0) += n;
         }
         Ok(out)
     }
@@ -1521,7 +1714,7 @@ mod tests {
             "Ravi met Arjun Desai, mail [EMAIL_2] or +91 98765 43210",
             "arjunx",
         ];
-        let w = InputWords::new(&texts, Arc::new(RestoreTable::build(&[])));
+        let w = InputWords::new(&texts, Arc::new(RwLock::new(RestoreTable::default())));
         assert!(w.occurs("Arjun"));
         assert!(w.occurs("ARJUN DESAI"));
         assert!(w.occurs("[EMAIL_2]"));
@@ -1536,7 +1729,7 @@ mod tests {
             real: "Ravi".into(),
             kind: EntityKind::Person,
         }]);
-        let w = InputWords::new(&texts, Arc::new(pre));
+        let w = InputWords::new(&texts, Arc::new(RwLock::new(pre)));
         assert!(!w.clashes("arjun") && w.clashes("Desai"));
     }
 

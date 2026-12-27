@@ -2822,6 +2822,7 @@ name = "parda-detect"
 version = "0.1.0"
 dependencies = [
  "aho-corasick",
+ "memchr",
  "parda-core",
  "proptest",
  "regex",

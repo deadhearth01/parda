@@ -34,6 +34,20 @@ pub enum EntityKind {
     DateOfBirth,
     Secret,
     Organization,
+    /// A national or residence id of another country (CPF, DNI, NRIC …).
+    NationalId,
+    /// A tax number (VAT, EIN, CNPJ …).
+    TaxId,
+    /// Health insurance and patient numbers (ABHA, NHS, MRN …).
+    HealthId,
+    /// An id some organisation gave a person (employee, student, policy …).
+    PersonalId,
+    /// IMEI, serial number, device id.
+    DeviceId,
+    Username,
+    /// GPS coordinates.
+    Location,
+    CryptoWallet,
     Custom(String),
 }
 
@@ -62,6 +76,14 @@ const NAMED: &[(&str, EntityKind)] = &[
     ("DateOfBirth", EntityKind::DateOfBirth),
     ("Secret", EntityKind::Secret),
     ("Organization", EntityKind::Organization),
+    ("NationalId", EntityKind::NationalId),
+    ("TaxId", EntityKind::TaxId),
+    ("HealthId", EntityKind::HealthId),
+    ("PersonalId", EntityKind::PersonalId),
+    ("DeviceId", EntityKind::DeviceId),
+    ("Username", EntityKind::Username),
+    ("Location", EntityKind::Location),
+    ("CryptoWallet", EntityKind::CryptoWallet),
 ];
 
 /// `name` lower-cased without `_`, `-` and spaces: "IP_ADDRESS" → "ipaddress".
@@ -109,6 +131,9 @@ impl EntityKind {
             EntityKind::UkNino => "NINO",
             EntityKind::DateOfBirth => "DOB",
             EntityKind::Organization => "ORG",
+            EntityKind::PersonalId => "ID",
+            EntityKind::Username => "USER",
+            EntityKind::CryptoWallet => "WALLET",
             EntityKind::Custom(name) => {
                 return name
                     .chars()

@@ -116,6 +116,9 @@ pub struct DetectConfig {
     pub mode: Mode,
     pub packs: Vec<String>,
     pub dates: bool,
+    /// The built-in name detector (no download, microseconds). It runs
+    /// beside the model, and alone with `model = "none"`.
+    pub names: bool,
     /// Model catalog id, `"default"`, or `"none"` to disable the ML tier.
     pub model: String,
     pub ml_threshold: f32,
@@ -133,10 +136,11 @@ impl Default for DetectConfig {
     fn default() -> Self {
         DetectConfig {
             mode: Mode::Strict,
-            packs: ["global", "india", "us_uk", "secrets"]
+            packs: ["global", "india", "us_uk", "secrets", "world"]
                 .map(String::from)
                 .to_vec(),
             dates: false,
+            names: true,
             model: "default".into(),
             ml_threshold: 0.4,
             ml_timeout_ms: 250,
@@ -391,7 +395,11 @@ mod tests {
         assert_eq!(c.detect.ml_timeout_ms, 250);
         assert_eq!(c.detect.model, "default");
         assert!(!c.detect.dates);
-        assert_eq!(c.detect.packs, vec!["global", "india", "us_uk", "secrets"]);
+        assert_eq!(
+            c.detect.packs,
+            vec!["global", "india", "us_uk", "secrets", "world"]
+        );
+        assert!(c.detect.names);
         assert_eq!(c.replace.style, Style::Token);
         assert_eq!(c.vault.ttl_days, 30);
         assert!(c.clipboard.enabled);
