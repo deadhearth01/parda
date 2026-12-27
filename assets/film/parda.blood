@@ -1,0 +1,980 @@
+/// parda, the film: what it does, in 32 seconds.
+///
+/// Written in Blood with Bloodshot. One stage from left to right: your
+/// laptop, the curtain, the AI apps. Everything is a function of time, and
+/// every hit lands on a 120 bpm grid: a beat is half a second.
+/// Letters and logos are outlines in `shapes.txt`, extruded here.
+namespace bloodshot.parda
+
+priv const DURATION_MS: u64 = 32000
+priv const TAU: f32 = 6.2831853
+
+priv fn v(x: f32, y: f32, z: f32) -> bloodshot.V3 { bloodshot.v3(x, y, z) }
+priv fn at(x: f32, y: f32, z: f32) -> bloodshot.Transform3D { bloodshot.Transform3D.at(v(x, y, z)) }
+priv fn mix(a: f32, b: f32, u: f32) -> f32 { a + (b - a) * u }
+priv fn lerp(a: bloodshot.V3, b: bloodshot.V3, u: f32) -> bloodshot.V3 { a.mul(1.0 - u).add(b.mul(u)) }
+
+/// An sRGB colour as linear light.
+priv fn hex(c: u32) -> bloodshot.V3 {
+    v(linear(c >> 16u32), linear(c >> 8u32), linear(c))
+}
+priv fn linear(c: u32) -> f32 { std.f32.pow((c & 255u32).to_f32() / 255.0, 2.2) }
+
+/// 0 before `a` seconds, 1 after `b`, eased between.
+priv fn go(t: f32, a: f32, b: f32, e: bloodshot.Ease) -> f32 { bloodshot.ease_at(e, ui.clamp01((t - a) / (b - a))) }
+priv fn swing(t: f32, a: f32, b: f32) -> f32 {
+    go(t, a, b, bloodshot.Ease.Bezier { x1: 0.62, y1: 0.02, x2: 0.22, y2: 1.0 })
+}
+priv fn land(t: f32, a: f32, b: f32) -> f32 { go(t, a, b, bloodshot.Ease.Bezier { x1: 0.2, y1: 0.75, x2: 0.25, y2: 1.0 }) }
+/// Overshoots a little and settles.
+priv fn pop(t: f32, a: f32, b: f32) -> f32 {
+    let u = ui.clamp01((t - a) / (b - a))
+    if u >= 1.0 { return 1.0 }
+    1.0 - std.f32.exp(-6.0 * u) * std.f32.cos(u * 7.6)
+}
+
+// ---- Shapes -----------------------------------------------------------
+
+@derive(Copy)
+priv struct Cut { depth: f32, bevel: f32, segments: u32 }
+
+priv fn points(line: str) -> Vec<bloodshot.Point2> fails { std.Malformed } {
+    let out: Vec<bloodshot.Point2> = []
+    let x: f32 = 0.0
+    let second = false
+    for word in line.split(" ") {
+        if word.len() <= 1 { continue }
+        let n = std.num.parse_f64(word)?.to_f32()
+        if second { out.push(bloodshot.pt2(x, n)) } else { x = n }
+        second = !second
+    }
+    out
+}
+
+/// Extrude the outlines of `name`, front face on z = 0 plus half the depth.
+priv fn shape(lines: Vec<str>, name: str, cut: Cut) -> bloodshot.Mesh3D fails { std.Malformed } {
+    let mesh = bloodshot.Mesh3D {}
+    let options = bloodshot.ExtrudeOptions { depth: cut.depth, bevel: cut.bevel, bevel_segments: cut.segments }
+    let title = "mesh $name"
+    let inside = false
+    let outer: Vec<bloodshot.Point2> = []
+    let holes: Vec<Vec<bloodshot.Point2>> = []
+    for line in lines {
+        let head = line.starts_with("mesh ")
+        let ring = line.starts_with("o ")
+        if inside && (head || ring) && outer.len() > 0 {
+            mesh.push_mesh(bloodshot.Mesh3D.extrude_polygon(outer, holes, options), bloodshot.Transform3D {})
+            outer.clear()
+            holes.clear()
+        }
+        if head { inside = line == title; continue }
+        if !inside { continue }
+        if ring { outer = points(line)? } else { holes.push(points(line)?) }
+    }
+    if outer.len() > 0 {
+        mesh.push_mesh(bloodshot.Mesh3D.extrude_polygon(outer, holes, options), bloodshot.Transform3D {})
+    }
+    mesh
+}
+
+/// A card: body, writing and, for real values, a small icon.
+@derive(Copy)
+priv struct Card { body: bloodshot.MeshId, text: bloodshot.MeshId, icon: bloodshot.MeshId, tag: bool }
+
+@derive(Copy)
+priv struct Laptop {
+    base: bloodshot.MeshId, keys: bloodshot.MeshId, pad: bloodshot.MeshId
+    lid: bloodshot.MeshId, screen: bloodshot.MeshId, bubble: bloodshot.MeshId
+    reply: bloodshot.MeshId, reply_text: bloodshot.MeshId, user: bloodshot.MeshId
+}
+
+pub struct Set {
+    priv panel: bloodshot.MeshId
+    priv floor: bloodshot.MeshId
+    priv rod: bloodshot.MeshId
+    priv knob: bloodshot.MeshId
+    priv ring: bloodshot.MeshId
+    priv mote: bloodshot.MeshId
+    priv halo: bloodshot.MeshId
+    priv laptop: Laptop
+    priv said: Vec<bloodshot.MeshId>
+    priv values: Vec<bloodshot.MeshId>
+    priv real: Vec<Card>
+    priv tags: Vec<Card>
+    priv tile: bloodshot.MeshId
+    priv logos: Vec<bloodshot.MeshId>
+    priv title: bloodshot.MeshId
+    priv bar: bloodshot.MeshId
+    priv cmd: bloodshot.MeshId
+    priv cmd_text: bloodshot.MeshId
+    priv cloth: bloodshot.Patch3D
+}
+
+// ---- Cloth ------------------------------------------------------------
+
+priv const NU: u64 = 132
+priv const NV: u64 = 46
+priv const TOP: f32 = 3.62
+priv const HALF: f32 = 2.28
+
+/// Something that moves behind the cloth and pushes it out.
+@derive(Copy)
+priv struct Push { x: f32, y: f32, amount: f32 }
+
+@derive(Copy)
+priv struct Drape {
+    side: f32, open: f32, length: f32, top: f32, t: f32
+    a: Push, b: Push, c: Push
+}
+
+priv fn bulge(p: Push, x: f32, y: f32) -> f32 {
+    let dx = (x - p.x) / 0.95
+    let dy = (y - p.y) / 0.50
+    p.amount * std.f32.exp(-(dx * dx + dy * dy))
+}
+
+priv fn Drape.point(d: Drape, u: f32, w: f32) -> bloodshot.V3 {
+    // Drawn aside, the cloth is held a little above the floor.
+    let pull = std.f32.sin(w * std.f32.PI * 0.62)
+    let held = 0.55 + 0.45 * pull * pull
+    let inner = -0.03 + d.open * 1.42 * held
+    let outer = HALF + 0.10 * w * d.open
+    let x = mix(inner, outer, u)
+    let y = d.top - w * d.length
+    let fold = u * TAU * 7.0
+    let deep = (0.055 + 0.055 * w) * (1.0 + 1.1 * d.open)
+    let sway = 0.018 * w * std.f32.sin(d.t * 1.7 + u * 4.0) + 0.05 * w * (1.0 - ui.clamp01(d.length / 3.5)) * std.f32.sin(d.t * 9.0 + u * 6.0)
+    let z = deep * std.f32.sin(fold + 0.5 * std.f32.sin(w * 3.0 + u * 5.0)) + 0.022 * std.f32.sin(fold * 2.3 + w * 4.0) + sway
+    let px = d.side * x
+    let push = bulge(d.a, px, y) + bulge(d.b, px, y) + bulge(d.c, px, y)
+    v(px, y, z + push)
+}
+
+/// Both drapes are one mesh: the left one's points, then the right one's.
+impl bloodshot.PatchSource for Drape {
+    fn sample_vertex(drape: Drape, point: u64, t_ns: u64) -> bloodshot.PatchVertex {
+        let _ = t_ns
+        let each = (NU + 1) * (NV + 1)
+        let index = point % each
+        let d = Drape { side: if point < each { -1.0 } else { 1.0 }, ..drape }
+        let u = (index % (NU + 1)).to_f32() / NU.to_f32()
+        let w = (index / (NU + 1)).to_f32() / NV.to_f32()
+        let e: f32 = 0.002
+        let p = d.point(u, w)
+        let du = d.point(u + e, w).sub(d.point(u - e, w))
+        let dw = d.point(u, w + e).sub(d.point(u, w - e))
+        // Towards the audience on both sides.
+        let n = dw.cross(du).mul(d.side)
+        bloodshot.PatchVertex { point: p, normal: n }
+    }
+}
+
+priv fn cloth() -> bloodshot.Mesh3D {
+    let still = Push { x: 0.0, y: 0.0, amount: 0.0 }
+    let d = Drape { side: 1.0, open: 0.0, length: 3.5, top: TOP, t: 0.0, a: still, b: still, c: still }
+    let m = bloodshot.Mesh3D {}
+    let each = (NU + 1) * (NV + 1)
+    for i in 0..(each * 2) {
+        let q = bloodshot.PatchSource.sample_vertex(d, i, 0)
+        let k = i % each
+        m.vertex(q.point, q.normal.unit(), (k % (NU + 1)).to_f32() / NU.to_f32(), (k / (NU + 1)).to_f32() / NV.to_f32())
+    }
+    for j in 0..NV {
+        for i in 0..NU {
+            let l = j * (NU + 1) + i
+            let k = l + each
+            m.triangle(l, l + 1, l + NU + 1); m.triangle(l + 1, l + NU + 2, l + NU + 1)
+            m.triangle(k, k + NU + 1, k + 1); m.triangle(k + 1, k + NU + 1, k + NU + 2)
+        }
+    }
+    m
+}
+
+// ---- Choreography -----------------------------------------------------
+
+priv const LAPTOP: f32 = -7.3
+priv const APPS: f32 = 7.35
+
+// When things happen, in seconds. All on the beat.
+/// Card `i` reaches the apps.
+priv fn leak_hit(i: u64) -> f32 { 7.0 + 0.25 * i.to_f32() }
+priv const DROP: f32 = 10.0
+/// Card `i` turns into a tag.
+priv fn flip(i: u64) -> f32 { 13.0 + i.to_f32() }
+priv const TAGS_IN: f32 = 17.5
+priv const ANSWER_FLIP: f32 = 21.0
+priv const HOME: f32 = 23.5
+priv const OPEN: f32 = 26.0
+priv const TITLE: f32 = 28.0
+
+/// Where app tile `i` hangs.
+priv fn tile_at(i: u64, t: f32) -> bloodshot.V3 {
+    let row = i / 4
+    // Off stage for the ending.
+    let aside = 5.0 * swing(t, 25.0, 26.0)
+    let n: f32 = if row == 0 { 4.0 } else { 3.0 }
+    let k = (i % 4).to_f32() - (n - 1.0) * 0.5
+    v(APPS + aside + k * 1.42, 2.62 - row.to_f32() * 1.42 + 0.045 * std.f32.sin(t * 1.3 + i.to_f32() * 1.9), 0.0)
+}
+/// The tile card `i` flies into.
+priv fn tile_of(i: u64) -> u64 { if i == 2 { 4 } else { i } }
+
+@derive(Copy)
+priv struct Pose { p: bloodshot.V3, size: f32, tilt: f32, turn: f32, changed: bool, behind: f32 }
+
+/// The lanes: name on top, then the number, then the PAN.
+priv fn lane(i: u64) -> f32 { 2.72 - 0.86 * i.to_f32() }
+
+/// Card `i` at `t`: out of the screen, over to the apps, back, then behind
+/// the curtain, where it becomes a tag.
+priv fn card_pose(i: u64, t: f32) -> Pose {
+    let k = i.to_f32()
+    let screen = v(LAPTOP + 0.55, 1.78 - 0.27 * k, -0.62)
+    let hover = v(LAPTOP + 2.55, lane(i) - 0.05, 1.05)
+    let wait = v(-3.78, lane(i), 0.15)
+    let rise = pop(t, 3.0 + 0.25 * k, 4.1 + 0.25 * k)
+    let p = lerp(screen, hover, rise)
+    let size = 0.80 * std.f32.max(rise, 0.0)
+    // Without parda: straight into the apps, faster and faster.
+    let hit = leak_hit(i)
+    let leak = go(t, hit - 1.45, hit, bloodshot.Ease.Bezier { x1: 0.55, y1: -0.12, x2: 0.80, y2: 0.45 })
+    let back = swing(t, 8.5, 9.5)
+    let goal = tile_at(tile_of(i), t).add(v(0.0, 0.0, 0.32))
+    let spin = 0.0
+    if t < 8.5 {
+        let bow = std.f32.sin(ui.clamp01(leak) * std.f32.PI)
+        p = lerp(p, goal, leak).add(v(0.0, 0.6 * bow, 0.7 * bow))
+        size = size * (1.0 - 0.62 * ui.clamp01(leak))
+        spin = 0.35 * bow
+    } else {
+        p = lerp(goal, wait, back).add(v(0.0, 0.0, 1.1 * std.f32.sin(back * std.f32.PI)))
+        size = mix(0.80 * 0.38, 0.80, back)
+        spin = -0.5 * std.f32.sin(back * std.f32.PI)
+    }
+    // With parda: behind the cloth, and out on the other side as a tag.
+    let from = flip(i) - 1.0
+    let pass = go(t, from, from + 2.0, bloodshot.Ease.Bezier { x1: 0.42, y1: 0.0, x2: 0.58, y2: 1.0 })
+    let x = mix(-3.78, 3.85, pass)
+    let near = ui.clamp01(1.0 - (std.f32.abs(x) - 1.6) / 1.4)
+    if t > from { p = v(x, lane(i), mix(0.15, -0.62, near * near * (3.0 - 2.0 * near))) }
+    let out = pop(t, flip(i) + 0.32, flip(i) + 1.1)
+    if t > flip(i) { size = size * mix(0.72, 1.0, out) }
+    // The tags go on to the apps.
+    let on = swing(t, 16.0 + 0.10 * k, 17.2 + 0.10 * k)
+    p = lerp(p, v(APPS - 3.55, lane(i) - 0.10, 1.35), on)
+    let gone = swing(t, 19.3, 19.8)
+    size = size * (1.0 - gone)
+    let bob = 0.03 * std.f32.sin(t * 2.1 + k * 1.7)
+    Pose {
+        p: p.add(v(0.0, bob, 0.0)), size, tilt: 0.045 * std.f32.sin(t * 1.5 + k)
+        turn: 0.16 * (1.0 - pass) - 0.16 * pass + spin, changed: pass > 0.0 && x > 0.0
+        behind: if t > from && pass < 1.0 { near } else { 0.0 }
+    }
+}
+
+/// The answer: from the apps, behind the curtain, home to the laptop.
+priv fn answer_pose(t: f32) -> Pose {
+    let up = pop(t, 19.5, 20.2)
+    let u = go(t, ANSWER_FLIP - 1.0, ANSWER_FLIP + 1.15, bloodshot.Ease.Bezier { x1: 0.45, y1: 0.0, x2: 0.55, y2: 1.0 })
+    let x = mix(APPS - 1.9, -4.9, u)
+    let near = ui.clamp01(1.0 - (std.f32.abs(x) - 1.6) / 1.6)
+    let home = go(t, 22.3, HOME, bloodshot.Ease.Bezier { x1: 0.5, y1: 0.0, x2: 0.75, y2: 0.55 })
+    let p = lerp(v(x, 1.95, mix(0.9, -0.62, near * near * (3.0 - 2.0 * near))), v(LAPTOP + 0.1, 0.72, -0.50), home)
+        .add(v(0.0, 0.5 * std.f32.sin(home * std.f32.PI), 0.9 * std.f32.sin(home * std.f32.PI)))
+    Pose {
+        p, size: 0.80 * std.f32.max(up, 0.0) * (1.0 - 0.55 * home), tilt: 0.02 * std.f32.sin(t * 1.6), turn: mix(-0.14, 0.14, u)
+        changed: x < 0.0, behind: if t > ANSWER_FLIP - 1.0 && u < 1.0 { near } else { 0.0 }
+    }
+}
+
+priv fn blend_camera(a: bloodshot.Camera3D, b: bloodshot.Camera3D, u: f32) -> bloodshot.Camera3D {
+    bloodshot.Camera3D {
+        eye: lerp(a.eye, b.eye, u), target: lerp(a.target, b.target, u)
+        fov_y_deg: mix(a.fov_y_deg, b.fov_y_deg, u), focus_distance: mix(a.focus_distance, b.focus_distance, u)
+        lens_radius: mix(a.lens_radius, b.lens_radius, u)
+    }
+}
+
+priv fn view_at(ex: f32, ey: f32, ez: f32, tx: f32, ty: f32, tz: f32) -> bloodshot.Camera3D {
+    let eye = v(ex, ey, ez)
+    let target = v(tx, ty, tz)
+    bloodshot.Camera3D { eye, target, fov_y_deg: 30.0, focus_distance: target.sub(eye).length(), lens_radius: 0.028 }
+}
+
+/// A quick, hard-braking move: the motion blur does the rest.
+priv fn whip(t: f32, a: f32, b: f32) -> f32 {
+    go(t, a, b, bloodshot.Ease.Bezier { x1: 0.70, y1: 0.0, x2: 0.16, y2: 1.0 })
+}
+/// 1 in the middle of a move, 0 at its ends.
+priv fn during(u: f32) -> f32 { 4.0 * u * (1.0 - u) }
+/// Rings down after a hit.
+priv fn after(t: f32, hit: f32, life: f32) -> f32 {
+    if t < hit || t > hit + life { return 0.0 }
+    let u = 1.0 - (t - hit) / life
+    u * u
+}
+
+priv fn camera(t: f32) -> bloodshot.Camera3D {
+    let close = view_at(LAPTOP + 1.05, 1.95, 5.2, LAPTOP + 0.05, 1.18, -0.4)
+    let closer = view_at(LAPTOP + 0.75, 1.80, 4.5, LAPTOP + 0.05, 1.24, -0.4)
+    let desk = view_at(LAPTOP + 2.3, 2.25, 8.0, LAPTOP + 1.55, 1.62, 0.2)
+    let apps = view_at(APPS - 1.6, 2.2, 9.0, APPS - 0.35, 1.76, 0.0)
+    let stage = view_at(0.0, 2.45, 12.7, 0.0, 1.78, 0.0)
+    let low = view_at(-0.4, 1.75, 11.4, 0.0, 1.90, 0.0)
+    let nearer = view_at(0.7, 2.35, 11.8, 0.45, 1.80, 0.0)
+    let tags = view_at(APPS - 3.2, 2.15, 10.2, APPS - 1.55, 1.80, 0.4)
+    let tags2 = view_at(APPS - 2.5, 2.25, 9.8, APPS - 1.50, 1.80, 0.4)
+    let home = view_at(-2.2, 2.35, 11.4, -2.6, 1.72, 0.0)
+    let read = view_at(LAPTOP + 1.5, 1.85, 5.9, LAPTOP + 0.35, 1.18, -0.4)
+    let read2 = view_at(LAPTOP + 1.2, 1.80, 5.2, LAPTOP + 0.25, 1.16, -0.4)
+    let front = view_at(0.0, 2.35, 12.0, 0.0, 1.84, 0.0)
+    let end = view_at(0.0, 2.15, 10.0, 0.0, 1.84, 0.0)
+    let go_apps = swing(t, 5.6, 7.0)
+    let go_stage = whip(t, 8.5, 9.6)
+    let go_tags = whip(t, 16.0, 17.2)
+    let go_home = swing(t, 19.95, 21.9)
+    let go_read = whip(t, 22.2, 23.4)
+    let go_front = whip(t, 25.0, 26.1)
+    let c = blend_camera(close, closer, ui.clamp01(t / 2.8))
+    c = blend_camera(c, desk, swing(t, 2.7, 4.3))
+    c = blend_camera(c, apps, go_apps)
+    c = blend_camera(c, stage, go_stage)
+    c = blend_camera(c, low, swing(t, 9.6, 11.6))
+    c = blend_camera(c, nearer, swing(t, 11.6, 15.6))
+    c = blend_camera(c, blend_camera(tags, tags2, ui.clamp01((t - 17.0) / 3.0)), go_tags)
+    c = blend_camera(c, home, go_home)
+    c = blend_camera(c, blend_camera(read, read2, ui.clamp01((t - 23.2) / 2.0)), go_read)
+    c = blend_camera(c, front, go_front)
+    c = blend_camera(c, end, swing(t, 26.4, 31.9))
+    // The lens opens up and leans into the fast moves.
+    let rush = during(go_stage) + during(go_tags) + 0.7 * during(go_read) + during(go_front) + 0.5 * during(go_apps)
+    let lean = 2.6 * (during(go_tags) + 0.5 * during(go_apps)) - 2.6 * (during(go_stage) + during(go_front) + 0.6 * during(go_read))
+    // Hits shake it.
+    let shake = 0.030 * (after(t, leak_hit(0), 0.35) + after(t, leak_hit(1), 0.35) + after(t, leak_hit(2), 0.5))
+        + 0.055 * after(t, DROP, 0.7) + 0.040 * after(t, TITLE, 0.6)
+    let jolt = v(std.f32.sin(t * 71.0) * shake, std.f32.sin(t * 93.0 + 1.0) * shake, 0.0)
+    bloodshot.Camera3D { eye: c.eye.add(jolt), target: c.target.add(jolt.mul(0.6)), fov_y_deg: c.fov_y_deg + 7.0 * rush, roll_deg: lean, ..c }
+}
+
+// ---- Drawing ----------------------------------------------------------
+
+priv fn matte(c: u32, rough: f32) -> bloodshot.Material3D { bloodshot.Material3D { albedo: hex(c), roughness: rough } }
+priv fn gloss(c: u32, rough: f32, coat: f32) -> bloodshot.Material3D {
+    bloodshot.Material3D { albedo: hex(c), roughness: rough, clearcoat: coat, coat_roughness: 0.16 }
+}
+priv fn metal(c: u32, rough: f32) -> bloodshot.Material3D {
+    bloodshot.Material3D { albedo: hex(c), roughness: rough, metallic: 1.0 }
+}
+priv fn lamp(c: u32, power: f32) -> bloodshot.Material3D {
+    bloodshot.Material3D { albedo: hex(c), roughness: 0.5, emission: hex(c).mul(power) }
+}
+
+/// Everything solid on stage at one instant. A frame is drawn from two of
+/// them, where the shutter opens and where it closes: that is what makes the
+/// motion blur, on the camera, the cards and every spark.
+priv struct Cast { puts: Vec<Put> }
+priv struct Put { mesh: bloodshot.MeshId, m: bloodshot.Transform3D, mat: bloodshot.Material3D }
+/// Half of a frame at 24 a second: a film camera's 180 degrees.
+priv const SHUTTER: f32 = 0.0208
+
+priv fn Cast.instance(mut c: Cast, mesh: bloodshot.MeshId, m: bloodshot.Transform3D, mat: bloodshot.Material3D) {
+    c.puts.push(Put { mesh, m, mat: mat.clone() })
+}
+
+priv fn cast_at(set: Set, t: f32) -> Cast {
+    let s = Cast { puts: Vec.new() }
+    draw_laptop(set, mut s, t)
+    draw_apps(set, mut s, t)
+    for i in 0..3u64 {
+        let pose = card_pose(i, t)
+        draw_card(mut s, if pose.changed { set.tags[i] } else { set.real[i] }, pose)
+    }
+    if t > 19.5 && t < HOME + 0.06 {
+        let pose = answer_pose(t)
+        draw_card(mut s, if pose.changed { set.real[3] } else { set.tags[3] }, pose)
+    }
+    draw_curtain(set, mut s, t)
+    draw_ending(set, mut s, t)
+    draw_sparks(set, mut s, t)
+    s
+}
+
+/// Pairs what is there at both ends of the shutter; the rest stands still.
+priv fn play(set: Set, mut s: bloodshot.Scene3D, t: f32) {
+    let open = cast_at(set, t)
+    let close = cast_at(set, t + SHUTTER)
+    let next: u64 = 0
+    for i in 0..open.puts.len() {
+        let p = open.puts[i]
+        let found = false
+        let j = next
+        while !found && j < close.puts.len() && j < next + 12 {
+            let q = close.puts[j]
+            let limit: f32 = if p.mesh.index == set.mote.index { 0.45 } else { 1.6 }
+            if q.mesh.index == p.mesh.index && q.m.origin.sub(p.m.origin).length() < limit {
+                found = true
+                next = j + 1
+                s.moving_instance(p.mesh, p.m, q.m, p.mat)
+            }
+            j = j + 1
+        }
+        if !found { s.instance(p.mesh, p.m, p.mat) }
+    }
+}
+
+priv fn draw_card(mut s: Cast, c: Card, pose: Pose) {
+    if pose.size < 0.01 { return }
+    let m = bloodshot.Transform3D.at(pose.p).yaw(pose.turn).pitch(pose.tilt).scaled(pose.size, pose.size, pose.size)
+    if c.tag {
+        s.instance(c.body, m, gloss(0x3B1FB0u32, 0.34, 0.6))
+        s.instance(c.text, m.compose(at(0.0, 0.0, 0.085)), lamp(0xFFB224u32, 1.15))
+    } else {
+        s.instance(c.body, m, gloss(0xF4EADBu32, 0.46, 0.35))
+        s.instance(c.text, m.compose(at(0.0, 0.0, 0.085)), matte(0x2B1E52u32, 0.5))
+        s.instance(c.icon, m.compose(at(0.0, 0.0, 0.085)), matte(0xE07A1Fu32, 0.45))
+    }
+}
+
+priv fn draw_laptop(set: Set, mut s: Cast, t: f32) {
+    let l = set.laptop
+    let root = at(LAPTOP - 5.0 * swing(t, 25.2, 26.2), 0.0, 0.25).yaw(0.20)
+    let lying = root.compose(at(0.0, 0.085, 0.0).pitch(-0.5 * std.f32.PI))
+    s.instance(l.base, lying, metal(0xA9A7C4u32, 0.40))
+    s.instance(l.keys, lying.compose(at(0.0, 0.0, 0.082)), matte(0x221F38u32, 0.55))
+    s.instance(l.pad, lying.compose(at(0.0, -0.68, 0.076)), metal(0x9A98B4u32, 0.30))
+    let hinge = root.compose(at(0.0, 0.15, -1.0).pitch(-0.24))
+    let lid = hinge.compose(at(0.0, 1.0, 0.0))
+    s.instance(l.lid, lid, metal(0xB9B7CCu32, 0.36))
+    s.instance(l.screen, lid.compose(at(0.0, 0.0, 0.036)), bloodshot.Material3D {
+        albedo: hex(0x120E30u32), roughness: 0.25, emission: hex(0x1C1550u32).mul(0.55)
+    })
+    let bubble = lid.compose(at(0.0, 0.26, 0.052))
+    let show = pop(t, 0.05, 0.75)
+    if show > 0.02 { s.instance(l.bubble, bubble.scaled(show, show, 1.0), lamp(0xF6F2FFu32, 1.5)) }
+    for i in 0..3u64 {
+        let k = i.to_f32()
+        let line = pop(t, 0.5 + 0.50 * k, 1.1 + 0.50 * k)
+        if line > 0.02 {
+            let row = bubble.compose(at(0.0, 0.0, 0.016 + 0.05 * (1.0 - line)))
+            let small = row.scaled(0.125, 0.125, 1.0)
+            s.instance(set.said[i], small, matte(0x1B1740u32, 0.6))
+            let hot = go(t, 2.0 + 0.25 * k, 2.3 + 0.25 * k, .Linear)
+            s.instance(set.values[i], small, bloodshot.Material3D { albedo: lerp(hex(0x1B1740u32), hex(0xF04A00u32), hot), roughness: 0.6 })
+        }
+    }
+    let answer = pop(t, HOME, HOME + 0.7)
+    if answer > 0.02 {
+        let below = lid.compose(at(0.0, -0.56, 0.052)).scaled(answer, answer, 1.0)
+        s.instance(l.reply, below, lamp(0xFFD27Au32, 1.35))
+        s.instance(l.reply_text, below.compose(at(0.0, 0.0, 0.016)).scaled(0.125, 0.125, 1.0), matte(0x120C33u32, 0.6))
+    }
+}
+
+priv const INKS: [u32; 7] = [0xD97757u32, 0x4C7DF0u32, 0x1B1A2Bu32, 0x12909Fu32, 0x4D6BFEu32, 0xF2500Eu32, 0x10101Cu32]
+
+priv fn draw_apps(set: Set, mut s: Cast, t: f32) {
+    for i in 0..7u64 {
+        let p = tile_at(i, t)
+        // A value that arrives lights its tile red; a tag, violet.
+        let bad: f32 = 0.0
+        let good: f32 = 0.0
+        let knock: f32 = 0.0
+        for k in 0..3u64 {
+            if tile_of(k) == i {
+                bad = go(t, leak_hit(k) - 0.03, leak_hit(k) + 0.08, .Linear) * (1.0 - go(t, 8.5, 9.0, .Linear))
+                knock = after(t, leak_hit(k), 0.5)
+            }
+        }
+        let ripple = TAGS_IN + 0.06 * i.to_f32()
+        if t > TAGS_IN - 0.1 { good = go(t, ripple, ripple + 0.2, .Linear) * (1.0 - go(t, 21.0, 22.0, .Linear)) }
+        knock = knock + 0.5 * after(t, ripple, 0.45)
+        let size = 1.0 + 0.05 * bad + 0.16 * knock
+        let m = bloodshot.Transform3D.at(p).yaw(-0.16 + 0.05 * std.f32.sin(t * 0.9 + i.to_f32())).scaled(size, size, size)
+        let body = gloss(0xF6F3FFu32, 0.42, 0.5)
+        // By colour alone: what glows here ignores its own colour.
+        s.instance(set.tile, m, bloodshot.Material3D {
+            albedo: lerp(lerp(body.albedo, hex(0xF0301Cu32), bad), hex(0xD2C6FFu32), 0.85 * good), ..body
+        })
+        s.instance(set.logos[i], m.compose(at(0.0, 0.0, 0.115)), gloss(INKS[i], 0.42, 0.3))
+    }
+}
+
+priv fn pushed(q: Pose) -> Push { Push { x: q.p.x, y: q.p.y, amount: 0.24 * q.behind * q.behind } }
+
+/// The rod's height: it hits its place on the downbeat and rings.
+priv fn rod_height(t: f32) -> f32 {
+    let fall = go(t, 9.45, DROP, bloodshot.Ease.Bezier { x1: 0.6, y1: 0.0, x2: 0.95, y2: 0.6 })
+    TOP + 4.2 * (1.0 - fall) + 0.10 * after(t, DROP, 0.6) * std.f32.sin((t - DROP) * 26.0)
+}
+
+priv fn draw_cloth(set: Set, mut s: bloodshot.Scene3D, t: f32) {
+    if t < 9.45 { return }
+    let top = rod_height(t)
+    let length = 3.50 * pop(t, DROP - 0.05, DROP + 1.25) + 0.05
+    let open = pop(t, OPEN, OPEN + 1.5)
+    let a = pushed(if t > 19.9 { answer_pose(t) } else { card_pose(0, t) })
+    let b = pushed(card_pose(1, t))
+    let c = pushed(card_pose(2, t))
+    // Thin enough for the light behind it to come through.
+    let velvet = bloodshot.Material3D { albedo: hex(0x6A42EAu32), roughness: 0.60, clearcoat: 0.10, coat_roughness: 0.45, diffuse_transmission: 0.42 }
+    s.sampled_instance(set.cloth, Drape { side: 1.0, open, length, top, t, a, b, c }, 0, bloodshot.Transform3D {}, velvet)
+}
+
+priv fn draw_curtain(set: Set, mut s: Cast, t: f32) {
+    if t < 9.45 { return }
+    let open = pop(t, OPEN, OPEN + 1.5)
+    let top = rod_height(t)
+    let brass = metal(0xF0A528u32, 0.24)
+    s.instance(set.rod, at(0.0, top + 0.10, 0.0).rotated_about(v(0.0, 0.0, 1.0), 0.5 * std.f32.PI), brass)
+    s.instance(set.knob, at(-2.72, top + 0.10, 0.0), brass)
+    s.instance(set.knob, at(2.72, top + 0.10, 0.0), brass)
+    for side in [-1.0f32, 1.0f32] {
+        for k in 0..8u64 {
+            let u = k.to_f32() / 7.0
+            let x = mix(0.02 + open * 1.42 * 0.55, HALF - 0.05, u)
+            s.instance(set.ring, at(side * x, top + 0.07, 0.0).rotated_about(v(0.0, 0.0, 1.0), 0.5 * std.f32.PI), brass)
+        }
+    }
+}
+
+// ---- Sparks -----------------------------------------------------------
+
+/// A steady number in 0..1 for spark `i` of `seed`.
+priv fn dice(seed: u64, i: u64) -> f32 {
+    let x = std.f32.sin((seed * 131 + i * 17 + 7).to_f32() * 12.9898) * 43758.547
+    x - std.f32.floor(x)
+}
+
+@derive(Copy)
+priv struct Burst { hit: f32, from: bloodshot.V3, seed: u64, count: u64, colour: u32, speed: f32, life: f32, wide: f32 }
+
+/// Sparks thrown from a point: fast, slowed by the air, falling.
+priv fn burst(set: Set, mut s: Cast, t: f32, b: Burst) {
+    let age = t - b.hit
+    if age < 0.0 || age > b.life { return }
+    for i in 0..b.count {
+        let a = TAU * dice(b.seed, i)
+        let up = dice(b.seed + 1, i) * 2.0 - 1.0
+        let force = b.speed * (0.35 + 0.65 * dice(b.seed + 2, i))
+        let live = b.life * (0.45 + 0.55 * dice(b.seed + 3, i))
+        if age > live { continue }
+        let reach = force * (1.0 - std.f32.exp(-3.4 * age)) / 3.4
+        let flat = std.f32.sqrt(1.0 - up * up * 0.9)
+        let q = b.from.add(v(std.f32.cos(a) * flat * reach * b.wide, up * reach - 0.75 * age * age, std.f32.sin(a) * flat * reach * 0.8 + 0.15))
+        let left = 1.0 - age / live
+        let size = (0.014 + 0.026 * dice(b.seed + 4, i)) * std.f32.sqrt(left)
+        if size < 0.003 { continue }
+        s.instance(set.mote, bloodshot.Transform3D.at(q).scaled(size, size, size), lamp(b.colour, 1.0 + 4.5 * left))
+    }
+}
+
+/// A ring of light that runs outwards.
+priv fn halo(set: Set, mut s: Cast, t: f32, hit: f32, from: bloodshot.V3, colour: u32, reach: f32) {
+    let u = (t - hit) / 0.55
+    if u < 0.0 || u > 1.0 { return }
+    let size = reach * (0.12 + 0.88 * (1.0 - (1.0 - u) * (1.0 - u) * (1.0 - u)))
+    let m = bloodshot.Transform3D.at(from).pitch(0.5 * std.f32.PI).scaled(size, size * (1.0 - u) + 0.02, size)
+    s.instance(set.halo, m, lamp(colour, 0.35 + 4.0 * (1.0 - u) * (1.0 - u)))
+}
+
+/// What a fast card leaves behind it.
+priv fn trail(set: Set, mut s: Cast, t: f32, i: u64, answer: bool, colour: u32) {
+    let now = if answer { answer_pose(t) } else { card_pose(i, t) }
+    if now.size < 0.05 { return }
+    for j in 1..15u64 {
+        let ago = 0.026 * j.to_f32()
+        let old = if answer { answer_pose(t - ago) } else { card_pose(i, t - ago) }
+        let far = now.p.sub(old.p).length()
+        if far < 0.35 + 0.05 * j.to_f32() { continue }
+        let side = v(0.0, (dice(i * 9 + 40, j) - 0.5) * 0.42, (dice(i * 9 + 41, j) - 0.5) * 0.3)
+        let fade = 1.0 - j.to_f32() / 15.0
+        let size = 0.034 * fade + 0.006
+        s.instance(set.mote, bloodshot.Transform3D.at(old.p.add(side.mul(now.size))).scaled(size, size, size), lamp(colour, 0.6 + 3.4 * fade))
+    }
+}
+
+priv const AMBER: u32 = 0xFFA416u32
+priv const RED: u32 = 0xFF3A1Eu32
+
+priv fn draw_sparks(set: Set, mut s: Cast, t: f32) {
+    for i in 0..3u64 {
+        // Out of the screen.
+        burst(set, mut s, t, Burst { hit: 3.02 + 0.25 * i.to_f32(), from: v(LAPTOP + 1.1, 1.75 - 0.27 * i.to_f32(), -0.2), seed: 300 + i, count: 10, colour: AMBER, speed: 2.4, life: 0.7, wide: 1.0 })
+        // Into the apps.
+        if t < 5.0 { trail(set, mut s, t, i, false, AMBER) } else if t < 8.5 { trail(set, mut s, t, i, false, RED) } else if t < 16.0 { if t > 11.0 && !(card_pose(i, t).behind > 0.75) { trail(set, mut s, t, i, false, AMBER) } } else if t < 17.6 { trail(set, mut s, t, i, false, AMBER) }
+        let tile = tile_at(tile_of(i), t).add(v(0.0, 0.0, 0.35))
+        burst(set, mut s, t, Burst { hit: leak_hit(i), from: tile, seed: 320 + i, count: 26, colour: RED, speed: 5.2, life: 0.9, wide: 1.15 })
+        halo(set, mut s, t, leak_hit(i), tile, RED, 1.25)
+        // Swallowed on the left, out on the right.
+        burst(set, mut s, t, Burst { hit: flip(i) - 0.42, from: v(-HALF, lane(i), 0.1), seed: 340 + i, count: 10, colour: AMBER, speed: 2.6, life: 0.6, wide: 0.7 })
+        burst(set, mut s, t, Burst { hit: flip(i) + 0.30, from: v(HALF + 0.15, lane(i), 0.12), seed: 360 + i, count: 34, colour: AMBER, speed: 5.6, life: 1.1, wide: 1.2 })
+        halo(set, mut s, t, flip(i) + 0.30, v(HALF + 0.55, lane(i), 0.35), AMBER, 1.15)
+    }
+    // The rod locks in.
+    for side in 0..2u64 {
+        let x: f32 = if side == 0 { -2.72 } else { 2.72 }
+        burst(set, mut s, t, Burst { hit: DROP, from: v(x, TOP + 0.10, 0.2), seed: 380 + side, count: 30, colour: AMBER, speed: 6.0, life: 1.2, wide: 1.2 })
+    }
+    // The tags arrive.
+    burst(set, mut s, t, Burst { hit: TAGS_IN - 0.2, from: v(APPS - 2.4, 1.85, 1.3), seed: 400, count: 30, colour: 0x9A7BFFu32, speed: 5.0, life: 1.0, wide: 1.3 })
+    // The answer: changed back, and home.
+    if t > 19.9 && t < HOME { if !(answer_pose(t).behind > 0.75) { trail(set, mut s, t, 5, true, AMBER) } }
+    burst(set, mut s, t, Burst { hit: ANSWER_FLIP + 0.34, from: v(-HALF - 0.15, 1.95, 0.12), seed: 420, count: 34, colour: AMBER, speed: 5.6, life: 1.1, wide: 1.2 })
+    halo(set, mut s, t, ANSWER_FLIP + 0.34, v(-HALF - 0.7, 1.95, 0.35), AMBER, 1.2)
+    burst(set, mut s, t, Burst { hit: HOME, from: v(LAPTOP + 0.2, 0.75, -0.1), seed: 440, count: 24, colour: AMBER, speed: 3.4, life: 0.9, wide: 1.2 })
+    // The name.
+    burst(set, mut s, t, Burst { hit: TITLE, from: v(-0.9, 2.1, 1.3), seed: 460, count: 40, colour: AMBER, speed: 7.0, life: 1.5, wide: 1.5 })
+    burst(set, mut s, t, Burst { hit: TITLE, from: v(0.9, 2.1, 1.3), seed: 480, count: 40, colour: 0xFFD98Au32, speed: 7.0, life: 1.5, wide: 1.5 })
+    // Gold dust in the light of the open curtain.
+    if t > OPEN {
+        for i in 0..70u64 {
+            let born = OPEN + 0.2 + 3.0 * dice(500, i)
+            let age = t - born
+            if age < 0.0 { continue }
+            let grow = 0.3 + 0.7 * ui.clamp01(age / 0.6)
+            let q = v((dice(501, i) - 0.5) * 7.0 + 0.25 * std.f32.sin(t * 0.9 + 6.0 * dice(502, i)), 0.2 + 3.6 * dice(503, i) + 0.16 * age, -1.6 + 4.2 * dice(504, i))
+            let size = (0.008 + 0.016 * dice(505, i)) * grow
+            let blink = 0.6 + 0.4 * std.f32.sin(t * 3.0 + 9.0 * dice(506, i))
+            s.instance(set.mote, bloodshot.Transform3D.at(q).scaled(size, size, size), lamp(AMBER, 1.2 + 2.6 * blink))
+        }
+    }
+}
+
+/// The name comes forward through the opening.
+priv fn draw_ending(set: Set, mut s: Cast, t: f32) {
+    if t < OPEN - 0.2 { return }
+    let forth = go(t, 26.5, TITLE, bloodshot.Ease.Bezier { x1: 0.55, y1: 0.0, x2: 0.85, y2: 0.55 })
+    let size = mix(0.42, 1.0, forth) + 0.09 * after(t, TITLE, 0.5)
+    let m = at(0.0, mix(1.55, 2.28, forth), mix(-2.2, 1.15, forth)).scaled(size, size, size)
+    s.instance(set.title, m, gloss(0xFFF1D6u32, 0.33, 0.6))
+    s.instance(set.bar, m.compose(at(-1.28, -0.93, 0.0)), metal(0xF0A528u32, 0.24))
+    let c = pop(t, 28.5, 29.3)
+    if c > 0.02 {
+        let q = at(0.0, 0.88, 1.35).scaled(c, c, c)
+        s.instance(set.cmd, q, gloss(0x15112Fu32, 0.30, 0.7))
+        s.instance(set.cmd_text, q.compose(at(0.0, 0.0, 0.07)), lamp(0xFFB224u32, 1.2))
+    }
+}
+
+/// Light at the moment a value changes.
+priv fn glow(t: f32, hit: f32) -> f32 {
+    let d = (t - hit) / 0.34
+    std.f32.exp(-d * d)
+}
+
+priv fn expose(set: Set, mut s: bloodshot.Scene3D, t: f32, frame: u64) {
+    let cam = camera(t)
+    let f = cam.target.x
+    let finale = swing(t, 25.8, 27.2)
+    // Blurred frames get more light paths, so the blur stays smooth.
+    let next = camera(t + SHUTTER)
+    let speed = next.eye.sub(cam.eye).length() + next.target.sub(cam.target).length() + 0.10 * std.f32.abs(next.fov_y_deg - cam.fov_y_deg)
+    let spp = (14.0 + 34.0 * ui.clamp01(speed / 0.35)).to_u32()
+    s.begin_shutter(cam, next, bloodshot.Trace3D {
+        spp, bounces: 4u32, sample_key: .Some(frame)
+        denoise_passes: 3u32, coverage_filter: 0.62
+        environment: v(0.020, 0.017, 0.045), exposure: 1.12
+    })
+    s.instance(set.floor, bloodshot.Transform3D {}, bloodshot.Material3D { albedo: v(0.020, 0.014, 0.062), roughness: 0.38 })
+    play(set, mut s, t)
+    draw_cloth(set, mut s, t)
+    let up = v(0.0, 1.0, 0.0)
+    s.area_light(set.panel, v(f - 4.6, 7.2, 6.4), v(f, 1.4, 0.0), up, 4.2, 4.2, v(1250.0, 1010.0, 770.0))
+    s.area_light(set.panel, v(f + 5.6, 6.0, 5.2), v(f, 1.4, 0.0), up, 3.2, 4.0, v(330.0, 330.0, 700.0))
+    s.area_light(set.panel, v(f, 7.6, -4.6), v(f, 1.6, 0.0), up, 7.0, 1.6, v(330.0, 260.0, 760.0))
+    // What happens behind the cloth shines through it.
+    let work = v(0.0, 0.0, 0.0)
+    let height: f32 = 1.9
+    for i in 0..3u64 {
+        let q = glow(t, flip(i))
+        if q > work.x { work = v(q, card_pose(i, t).p.x, 0.0); height = lane(i) }
+    }
+    let q = glow(t, ANSWER_FLIP)
+    if q > work.x { work = v(q, answer_pose(t).p.x, 0.0); height = 1.95 }
+    if work.x > 0.01 {
+        s.area_light(set.panel, v(std.num.clamp(work.y, -1.7, 1.7), height, -1.25), v(std.num.clamp(work.y, -1.7, 1.7), height, 0.0), up, 0.9, 0.7, v(620.0, 330.0, 60.0).mul(work.x))
+    }
+    let red = after(t, leak_hit(0), 0.5) + after(t, leak_hit(1), 0.5) + after(t, leak_hit(2), 0.7)
+    if red > 0.01 { s.area_light(set.panel, v(APPS - 1.0, 2.0, 3.4), v(APPS - 1.0, 1.8, 0.0), up, 2.4, 1.6, v(420.0, 50.0, 24.0).mul(red)) }
+    if t > 25.6 {
+        s.area_light(set.panel, v(0.0, 3.6, -4.4), v(0.0, 1.0, 0.6), up, 3.4, 2.4, v(900.0, 520.0, 130.0).mul(finale + 0.02))
+    }
+}
+
+// ---- Captions ---------------------------------------------------------
+
+priv const FACE: u8 = ui.FACE_SEMIBOLD
+
+@derive(Copy)
+priv struct Line { from: f32, to: f32, text: str }
+
+/// Measured at 25 points on a stage 960 points wide; `k` is how much wider.
+priv fn caption(mut w: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.Stage, t: f32, key: str, text: str, width: f32, from: f32, to: f32) {
+    let shown = land(t, from, from + 0.45)
+    let a = shown * (1.0 - go(t, to - 0.30, to, .Linear))
+    if a < 0.01 { return }
+    let k = stage.canvas.w / 960.0
+    let x = 480.0 - width * 0.5
+    let y = 470.0 + 14.0 * (1.0 - shown)
+    let shade = ui.Rect.new((x - 22.0) * k, (y - 9.0) * k, (width + 44.0) * k, 48.0 * k)
+    let _ = bloodshot.draw_panel_spec(mut w, "$key-back", shade, bloodshot.PanelSpec { radius: 24.0 * k, fill: ui.Color.srgb(14u8, 10u8, 36u8, 0.72 * a) })
+    bloodshot.draw_text_spec(mut w, mut stage, key, text, bloodshot.TextSpec {
+        x: x * k, y: y * k, size_pt: 25.0 * k, face: FACE, ink: ui.Color.srgb(255u8, 250u8, 240u8, a), loose: 1.0
+    })
+}
+
+pub struct Film { priv set: Set, priv widths: Vec<f32> }
+
+priv const LINES: [str; 8] = [
+    "You ask an AI for help",
+    "Your message carries real names and numbers",
+    "All of it goes to the AI company",
+    "parda hangs a curtain in between",
+    "Behind it, every value becomes a tag",
+    "The AI only ever sees the tags",
+    "You read the answer with the real names",
+    "Free, open source, and it works offline",
+]
+priv const FROM: [f32; 8] = [0.3, 3.0, 6.6, 10.4, 12.5, 17.0, 21.4, 28.8]
+priv const TO: [f32; 8] = [2.9, 6.2, 8.7, 12.3, 16.3, 19.9, 25.1, 33.0]
+
+impl bloodshot.Painter for Film {
+    fn draw(film: Film, sample: bloodshot.Sample, mut stage: bloodshot.Stage, mut w: ui.View<bloodshot.PreviewMsg>) {
+        w.stack("film", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fill }) { mut w =>
+            let t = bloodshot.secs(sample.t_ns)
+            expose(film.set, mut stage.scene3d, t, sample.t_ns / 1000000)
+            let k = stage.canvas.w / 960.0
+            let hit = after(t, DROP, 0.6) + after(t, TITLE, 0.7) + 0.5 * (after(t, flip(0) + 0.3, 0.4) + after(t, flip(1) + 0.3, 0.4) + after(t, flip(2) + 0.3, 0.4) + after(t, ANSWER_FLIP + 0.34, 0.4))
+            stage.set_cinema_grade(bloodshot.gpu.CinemaGrade {
+                log_contrast: 1.05, bloom_threshold: 1.0, bloom_intensity: 0.13 + 0.12 * hit, bloom_radius_px: 15.0 * k
+                exposure_ev: 0.30 * hit, vignette: 0.20
+            })
+            for i in 0..8u64 { caption(mut w, mut stage, t, "line$i", LINES[i], film.widths[i], FROM[i], TO[i]) }
+        }
+    }
+}
+
+// ---- Sound ------------------------------------------------------------
+
+priv fn sec(s: f64) -> u64 { (s * 1000000000.0).to_u64() }
+
+priv fn chord(degree: i32) -> audio.Chord { audio.Chord.open_studio(audio.Key.d_minor(), degree, 3) }
+
+/// The score. Bars are two seconds: 1 is 0:00, 6 the drop, 7 to 10 the
+/// tags, 14 the opening.
+priv fn music() -> audio.Buffer {
+    let key = audio.Key.d_minor()
+    let sc = audio.Score.new(audio.Groove.straight(120.0).with_humanize_ms(3.0), key, bloodshot.ms(DURATION_MS))
+    let glass = audio.Rack.glass_fm_pluck()
+    let kit = audio.Rack.braun_kit().punch(0.8).warm(0.6)
+    let sub = audio.Rack.warm_analog_sub()
+    sc.space(2.6, 18.0, 0.45, 1.1)
+    sc.sidechain_pump_db(4.5)
+    // A question, typed.
+    sc.pluck(glass, 1u32, 2u32, "1.5.3.5.1.5.3.7.", "5.3.4.3.5.3.4.5.", 4)
+    sc.pluck(glass, 3u32, 3u32, "1.5.3.5.6.5.3.1.", "5.4.4.4.6.4.5.4.", 4)
+    sc.glass_chord_ns(glass, sec(0.0), chord(1), 0.42, 60.0, 2.2, 6.0, 40.0)
+    sc.glass_chord_ns(glass, sec(4.0), chord(6), 0.40, 60.0, 2.2, 6.0, 40.0)
+    // A heartbeat, then the leak: three blows.
+    sc.drums(kit, .Kick, 3u32, 3u32, "x..x....x..x....", "5..3....6..4....")
+    sc.riser_ns(audio.Rack.tension_riser(), sec(5.0), sec(7.0), -15.0)
+    for i in 0..3u64 {
+        sc.boom(audio.BoomSpec { at_ns: sec(7.0 + 0.25 * i.to_f64()), midi: 30.0 - i.to_f32(), vel: 0.62 + 0.12 * i.to_f32(), decay_ms: 420.0, punch: 0.9 })
+    }
+    sc.braam(audio.BraamSpec { at_ns: sec(7.5), dur_ns: sec(0.95), midi: 26.0, vel: 0.62, swell_ms: 120.0 })
+    // Everything is sucked back. A breath. The curtain.
+    sc.swell(audio.SwellCue { end_ns: sec(9.75), len_ns: sec(1.25), midi: 50.0, gain_db: -9.0, bright: 0.6 })
+    sc.boom(audio.BoomSpec { at_ns: sec(10.0), midi: 26.0, vel: 1.0, decay_ms: 1500.0, punch: 1.0 })
+    sc.glass_chord_ns(glass, sec(10.0), chord(1), 0.62, 0.0, 3.0, 8.0, 18.0)
+    sc.vocal_chord_ns(sec(10.0), sec(2.0), chord(1), .O, .A, 0.34, 30.0)
+    sc.riser_ns(audio.Rack.tension_riser(), sec(11.0), sec(12.0), -19.0)
+    // The groove: a value on every bar and a half.
+    sc.drums(kit, .Kick, 7u32, 10u32, "x...x...x...x...", "9...8...9...8...")
+    sc.drums(kit, .Clap, 7u32, 10u32, "....x.......x...", "....6.......7...")
+    sc.drums(kit, .ClosedHat, 7u32, 10u32, "..x...x...x...xx", "..5...5...5...53")
+    sc.bass(sub, 7u32, 7u32, "1..1..1.1..1..1.", "8..6..7.8..6..7.", 2, 20.0)
+    sc.bass(sub, 8u32, 8u32, "6..6..6.6..6..6.", "8..6..7.8..6..7.", 1, 20.0)
+    sc.bass(sub, 9u32, 9u32, "3..3..3.3..3..3.", "8..6..7.8..6..7.", 2, 20.0)
+    sc.bass(sub, 10u32, 10u32, "7..7..7.7..7..7.", "8..6..7.8..6..7.", 1, 20.0)
+    sc.pluck(glass, 7u32, 10u32, "1.3.5.8.5.3.5.7.", "6.4.5.6.4.4.5.5.", 4)
+    for (at_s, degree) in [(12.0f64, 1i32), (14.0, 6), (16.0, 3), (18.0, 7)] { sc.glass_chord_ns(glass, sec(at_s), chord(degree), 0.40, 20.0, 2.4, 7.0, 24.0) }
+    // The answer comes home: lighter.
+    sc.pluck(glass, 11u32, 12u32, "3.5.8.5.3.5.8.9.", "5.4.6.4.5.4.6.6.", 4)
+    sc.drums(kit, .ClosedHat, 11u32, 12u32, "..x...x...x...x.", "..3...3...4...4.")
+    sc.glass_chord_ns(glass, sec(20.0), chord(6), 0.42, 30.0, 2.6, 7.0, 30.0)
+    sc.glass_chord_ns(glass, sec(22.0), chord(3), 0.42, 30.0, 2.6, 7.0, 30.0)
+    sc.glass_chord_ns(glass, sec(23.5), chord(5), 0.46, 0.0, 2.6, 7.0, 40.0)
+    sc.swell(audio.SwellCue { end_ns: sec(26.0), len_ns: sec(1.6), midi: 53.0, gain_db: -8.0, bright: 0.7 })
+    sc.riser_ns(audio.Rack.tension_riser(), sec(24.5), sec(26.0), -16.0)
+    // It opens, in the relative major.
+    sc.boom(audio.BoomSpec { at_ns: sec(26.0), midi: 29.0, vel: 0.9, decay_ms: 1100.0 })
+    sc.drums(kit, .Kick, 14u32, 14u32, "x...x...x...x...", "9...8...9...8...")
+    sc.drums(kit, .Clap, 14u32, 14u32, "....x.......x.xx", "....6.......6.57")
+    sc.drums(kit, .ClosedHat, 14u32, 14u32, "..x...x...x...x.", "..5...5...5...5.")
+    sc.bass(sub, 14u32, 14u32, "3..3..3.5..5..5.", "8..6..7.8..6..7.", 2, 20.0)
+    sc.pluck(glass, 14u32, 15u32, "3.5.7.a.7.5.7.9.", "6.5.5.7.5.5.6.6.", 4)
+    sc.vocal_chord_ns(sec(26.0), sec(2.0), chord(3), .O, .A, 0.42, 30.0)
+    sc.boom(audio.BoomSpec { at_ns: sec(28.0), midi: 29.0, vel: 1.05, decay_ms: 2000.0, punch: 1.0 })
+    sc.glass_chord_ns(glass, sec(28.0), chord(3), 0.66, 0.0, 3.6, 8.0, 20.0)
+    sc.vocal_chord_ns(sec(28.0), sec(3.4), chord(3), .A, .O, 0.46, 40.0)
+    sc.glass_chord_ns(glass, sec(30.0), chord(3), 0.36, 0.0, 3.2, 8.0, 60.0)
+    sc.tail_fade(sec(30.4))
+    sc.bounce_raw(audio.KitBank.empty())
+}
+
+/// Everything you see makes its own sound.
+priv fn effects(mut tr: audio.sfx.Track) {
+    for i in 0..3u64 {
+        let k = i.to_f64()
+        for n in 0..5u64 { tr.key_tick(sec(0.5 + 0.5 * k + 0.07 * n.to_f64()), -0.2, 0.30) }
+        tr.chime(sec(2.0 + 0.25 * k), [587.33f64, 698.46, 880.0][i], 500.0, 0.10, -0.15, 0.16)
+        tr.modal_pop(sec(3.03 + 0.25 * k), 0.42)
+        // To the apps: a jet, and a blow.
+        tr.sweep(sec(5.55 + 0.25 * k), 1500.0, 220.0, 2600.0, 1.3, -0.7, 0.6, 0.26)
+        tr.add_cinema_impact(7.0 + 0.25 * k, 0.9 + 0.12 * k, -9.0)
+        // Behind the cloth: a rush in, fabric, a bright burst out.
+        let hit = 13.0 + k
+        tr.sweep(sec(hit - 0.75), 620.0, 500.0, 170.0, 1.0, -0.6, 0.0, 0.26)
+        tr.sweep(sec(hit - 0.05), 420.0, 300.0, 3800.0, 1.1, 0.0, 0.6, 0.24)
+        tr.chime(sec(hit + 0.30), [1174.66f64, 1396.91, 1760.0][i], 1300.0, 0.18, 0.35, 0.30)
+        tr.chime(sec(hit + 0.36), [1760.0f64, 2093.0, 2637.02][i], 900.0, 0.10, 0.45, 0.14)
+        tr.sub_lock(sec(hit + 0.30), 140.0, 55.0, 240.0, 0.42)
+        tr.modal_pop(sec(17.3 + 0.10 * k), 0.34)
+    }
+    // Sucked back across the stage.
+    tr.sweep(sec(8.45), 1050.0, 3200.0, 160.0, 1.2, 0.7, -0.5, 0.36)
+    // The rod falls, locks, and the cloth unrolls.
+    tr.sweep(sec(9.45), 560.0, 900.0, 140.0, 1.0, 0.0, 0.0, 0.30)
+    tr.add_cinema_impact(10.0, 0.62, -4.5)
+    tr.add_bronze_gong(sec(10.0), 0.20)
+    tr.lock_hit(sec(10.02), 1318.51, 0.0, audio.sfx.FoleyLevel.Accent)
+    tr.sweep(sec(10.08), 1100.0, 1700.0, 240.0, 0.9, -0.2, 0.2, 0.22)
+    // On to the apps, the tags arrive.
+    tr.sweep(sec(16.0), 1250.0, 240.0, 2800.0, 1.2, -0.6, 0.6, 0.34)
+    tr.add_cinema_impact(17.3, 1.1, -13.0)
+    // The answer.
+    tr.modal_pop(sec(19.5), 0.42)
+    tr.sweep(sec(20.1), 900.0, 300.0, 200.0, 1.0, 0.6, 0.0, 0.24)
+    tr.sweep(sec(20.95), 460.0, 300.0, 3800.0, 1.1, 0.0, -0.6, 0.24)
+    tr.chime(sec(21.34), 1396.91, 1500.0, 0.18, -0.35, 0.30)
+    tr.sub_lock(sec(21.34), 140.0, 55.0, 240.0, 0.42)
+    tr.sweep(sec(22.2), 1250.0, 260.0, 2400.0, 1.2, 0.2, -0.5, 0.28)
+    tr.lock_hit(sec(23.5), 1174.66, -0.2, audio.sfx.FoleyLevel.Accent)
+    tr.verify_chime(sec(23.55), audio.sfx.FoleyLevel.Accent)
+    // Back to the front, and open.
+    tr.sweep(sec(25.0), 1000.0, 220.0, 3000.0, 1.2, -0.7, 0.2, 0.34)
+    tr.sweep(sec(26.0), 1500.0, 1500.0, 240.0, 0.9, -0.1, 0.1, 0.24)
+    tr.sweep(sec(26.9), 1100.0, 160.0, 2200.0, 1.1, 0.0, 0.0, 0.26)
+    tr.add_cinema_impact(28.0, 0.60, -4.5)
+    tr.add_bronze_gong(sec(28.0), 0.16)
+    for n in 0..7u64 { tr.key_tick(sec(28.55 + 0.065 * n.to_f64()), 0.1, 0.34) }
+    tr.modal_pop(sec(28.5), 0.40)
+}
+
+priv fn sound() -> audio.Buffer {
+    let mix = bloodshot.MixGraph.new(bloodshot.ms(DURATION_MS), 48000u32)
+    mix.add_music(music(), 0, 0, bloodshot.ms(DURATION_MS), -3.0)
+    effects(mut mix.foley)
+    mix.set_reverb_sends(0.0, 0.04, 0.16)
+    mix.bounce_report().buffer
+}
+
+// ---- Build ------------------------------------------------------------
+
+priv fn build(dir: str, wav: str) -> bloodshot.Scene<Film> needs { std.sys.Fs, bloodshot.TextHost } fails { bloodshot.Error, std.sys.IoError, std.Malformed } {
+    let lines = std.sys.Fs.read_text("$dir/shapes.txt")?.lines()
+    let g = bloodshot.Geometry3D {}
+    let body = Cut { depth: 0.17, bevel: 0.035, segments: 4u32 }
+    let ink = Cut { depth: 0.035, bevel: 0.006, segments: 1u32 }
+    let flat = Cut { depth: 0.012, bevel: 0.0, segments: 1u32 }
+    let real: Vec<Card> = []
+    let tags: Vec<Card> = []
+    for n in ["name", "phone", "pan"] {
+        real.push(Card { body: g.add(shape(lines, "${n}_body", body)?), text: g.add(shape(lines, "${n}_text", ink)?)
+                         icon: g.add(shape(lines, "${n}_icon", ink)?), tag: false })
+        let t = g.add(shape(lines, "t${n}_text", ink)?)
+        tags.push(Card { body: g.add(shape(lines, "t${n}_body", body)?), text: t, icon: t, tag: true })
+    }
+    let user = g.add(shape(lines, "user_small", ink)?)
+    real.push(Card { body: g.add(shape(lines, "areal_body", body)?), text: g.add(shape(lines, "areal_text", ink)?), icon: user, tag: false })
+    let at_text = g.add(shape(lines, "atag_text", ink)?)
+    tags.push(Card { body: g.add(shape(lines, "atag_body", body)?), text: at_text, icon: at_text, tag: true })
+    let logos: Vec<bloodshot.MeshId> = []
+    for n in ["claude", "googlegemini", "githubcopilot", "perplexity", "deepseek", "mistralai", "chatgpt"] {
+        logos.push(g.add(shape(lines, "logo_$n", ink)?))
+    }
+    let said: Vec<bloodshot.MeshId> = []
+    let values: Vec<bloodshot.MeshId> = []
+    for i in 0..3u64 {
+        said.push(g.add(shape(lines, "msg_$i", flat)?))
+        values.push(g.add(shape(lines, "val_$i", flat)?))
+    }
+    let set = Set {
+        panel: g.add(bloodshot.Mesh3D.panel()), floor: g.add(bloodshot.Mesh3D.cyclorama(70.0, 16.0, -9.0, 4.5, 16.0))
+        rod: g.add(bloodshot.Mesh3D.cylinder(0.072, 5.35, 40, true)), knob: g.add(bloodshot.Mesh3D.icosphere(0.185, 4u32))
+        ring: g.add(bloodshot.Mesh3D.ring(0.105, 0.145, 0.035, 0.010, 36))
+        mote: g.add(bloodshot.Mesh3D.icosphere(1.0, 2u32)), halo: g.add(bloodshot.Mesh3D.ring(0.965, 1.0, 0.02, 0.004, 72))
+        laptop: Laptop {
+            base: g.add(shape(lines, "lap_base", Cut { depth: 0.13, bevel: 0.03, segments: 3u32 })?)
+            keys: g.add(shape(lines, "lap_keys", Cut { depth: 0.035, bevel: 0.008, segments: 1u32 })?)
+            pad: g.add(shape(lines, "lap_pad", Cut { depth: 0.02, bevel: 0.004, segments: 1u32 })?)
+            lid: g.add(shape(lines, "lap_lid", Cut { depth: 0.07, bevel: 0.022, segments: 3u32 })?)
+            screen: g.add(shape(lines, "lap_screen", flat)?)
+            bubble: g.add(shape(lines, "bubble", Cut { depth: 0.024, bevel: 0.006, segments: 1u32 })?)
+            reply: g.add(shape(lines, "reply", Cut { depth: 0.024, bevel: 0.006, segments: 1u32 })?)
+            reply_text: g.add(shape(lines, "reply_text", flat)?), user
+        }
+        said: move said, values: move values, real: move real, tags: move tags
+        tile: g.add(shape(lines, "tile", Cut { depth: 0.20, bevel: 0.045, segments: 5u32 })?), logos: move logos
+        title: g.add(shape(lines, "title", Cut { depth: 0.34, bevel: 0.022, segments: 2u32 })?)
+        bar: g.add(shape(lines, "title_bar", Cut { depth: 0.20, bevel: 0.02, segments: 3u32 })?)
+        cmd: g.add(shape(lines, "cmd_body", Cut { depth: 0.13, bevel: 0.03, segments: 4u32 })?)
+        cmd_text: g.add(shape(lines, "cmd_text", ink)?)
+        // It has to be the last mesh in the bank.
+        cloth: g.add_patch(cloth())?
+    }
+    let widths: Vec<f32> = []
+    for i in 0..8u64 { widths.push(bloodshot.exact_advance(LINES[i], 25.0, FACE)) }
+    bloodshot.write_wav_i16(wav, sound())?
+    let seq = bloodshot.Seq.new()
+    let _ = seq.beat("Ask")
+    seq.seek(bloodshot.ms(5500))
+    let _ = seq.beat("Leak")
+    seq.seek(bloodshot.ms(10000))
+    let _ = seq.beat("Curtain")
+    seq.seek(bloodshot.ms(12000))
+    let _ = seq.beat("Tags")
+    seq.seek(bloodshot.ms(20000))
+    let _ = seq.beat("Answer")
+    seq.seek(bloodshot.ms(26000))
+    let _ = seq.beat("Open")
+    seq.seek(bloodshot.ms(DURATION_MS))
+    bloodshot.Scene<Film> {
+        title: "parda", duration_ns: bloodshot.ms(DURATION_MS), rig: Film { set: move set, widths: move widths }, geometry: move g
+        spec: bloodshot.CanvasSpec.hd1080p60(), tl: seq.compile_timeline()?, audio: [bloodshot.AudioClip.single(wav)]
+    }
+}
+
+pub fn run(args: Vec<str>) -> u8 needs {
+    std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio, std.sys.Clock,
+    ui.WindowHost, bloodshot.Host, bloodshot.TextHost
+} {
+    let dir = std.sys.Env.var("PARDA_FILM") ?? "."
+    let params = try { bloodshot.FilmParams.parse(args)? } catch { u => return cli.report(u) }
+    try {
+        params.apply_cli_overrides()?
+        match params.finish()? {
+            .Some(opts) => bloodshot.run_scene_cli(build(dir, "$dir/parda.wav")?, opts)
+            .None => 0u8
+        }
+    } catch {
+        bloodshot.Error { detail, .. } => { std.sys.Stdio.eprintln("parda: $detail"); 1u8 }
+        _ => { std.sys.Stdio.eprintln("parda: shapes.txt could not be read"); 1u8 }
+    }
+}
+
+pub fn main() -> u8 {
+    provide { bloodshot.FilmHost } {
+        run(std.os.args())
+    }
+}
