@@ -191,10 +191,13 @@ async fn ws_site(
                 9 => io.write_all(&ws_frame(10, &data, false)).await.unwrap(),
                 8 => {
                     let _ = io.write_all(&ws_frame(8, &data, false)).await;
+                    let _ = io.flush().await;
                     return;
                 }
                 _ => {}
             }
+            // TLS keeps what the socket does not take at once.
+            io.flush().await.unwrap();
         }
     });
     Response::builder()
