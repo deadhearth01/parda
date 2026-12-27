@@ -3,8 +3,11 @@
 **Does anything leave my machine?**
 Only your own API traffic, redacted, to the upstream you configured — and model downloads you ask for (verified against pinned SHA-256s). No telemetry.
 
-**Why fake names instead of `[REDACTED]`?**
-Models reason better about "Arjun Mehta" than about `[PERSON_1]`, and they do not try to "fix" placeholders. Stand-ins are consistent (the same person is always the same stand-in) and format-valid (a stand-in Aadhaar passes the Verhoeff checksum), so tools that validate inputs keep working. Prefer tokens? `replace.style = "token"`.
+**Why numbered tags instead of `[REDACTED]`?**
+`[NAME_1]` and `[NAME_2]` are two people, and `[NAME_1]` stays the same person everywhere, so the AI can still reason about who did what, and parda can put the right value back.
+
+**Can it use realistic stand-ins instead?**
+Yes: `parda config set replace.style surrogate`. "Priya Sharma" becomes "Meera Seshadri", and an Aadhaar number becomes another one that passes the checksum, so tools that validate their input keep working. You can no longer see at a glance what was replaced.
 
 **Can the AI see the real value anyway?**
 Not from text parda caught. Gaps: names nothing gives away (add important people with `parda add`), PII inside images and binary documents (forwarded unscanned in v0.1, visible in the TUI), and facts the model already knows publicly.

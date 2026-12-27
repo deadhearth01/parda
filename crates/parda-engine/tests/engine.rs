@@ -384,6 +384,37 @@ fn default_style_is_tags_and_they_round_trip() {
 }
 
 #[test]
+fn a_number_keeps_the_name_it_was_given() {
+    let mut c = parda_core::Config::default();
+    c.detect.model = "none".into();
+    let (_d, e) = engine_with(c, None);
+    for (text, tag) in [
+        ("hey my aadhar number is 123456789", "[AADHAAR_1]"),
+        ("my account number is 00123456789", "[ACCOUNT_1]"),
+        ("my passport number is 123456789", "[PASSPORT_1]"),
+        ("my number is 98765 43210", "[PHONE_1]"),
+        ("call me on 98765 43210", "[PHONE_1]"),
+    ] {
+        let r = e.redact(text, tag).unwrap();
+        assert!(r.text.ends_with(tag), "{text:?} → {:?}", r.text);
+    }
+}
+
+#[test]
+fn a_tag_never_carries_the_number_it_hides() {
+    let mut c = parda_core::Config::default();
+    c.detect.model = "none".into();
+    let (_d, e) = engine_with(c, None);
+    for n in 500..600 {
+        e.redact(&format!("cvv = {n}"), "global").unwrap();
+    }
+    // Its turn is number 101.
+    let r = e.redact("cvv = 101", "global").unwrap();
+    assert!(!r.text.contains("101"), "{}", r.text);
+    assert_eq!(e.restore(&r.text, "global"), "cvv = 101");
+}
+
+#[test]
 fn rules_only_texts_skip_the_model_but_not_the_rules() {
     // The model "finds" a name wherever it sees "abc".
     let ml = NameMl::new(&["abc"]);

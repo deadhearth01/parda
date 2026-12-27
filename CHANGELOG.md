@@ -23,6 +23,9 @@ All notable changes to this project are documented here. The format follows [Kee
 - Dependencies with published advisories updated: rustls-webpki, webpki-roots (distrusted certificate authorities), serde_json, url, tokio and the bundled SQLite.
 
 ### Fixed
+- "my aadhar number is …" is tagged as an Aadhaar, not as a phone number.
+- A tag never contains the number it stands for (the 153rd secret being the CVV 153).
+- Status, doctor and dashboard no longer complain about the optional model when none was asked for.
 - Every new value cost more the more values the vault held (7 ms at 5,000 entries, now 0.04 ms).
 - A phone number with `+` in a website's nested JSON made parda write URL-encoded tags (Gemini).
 - Codex lost time asking for a WebSocket that never came.

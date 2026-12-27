@@ -264,7 +264,7 @@ mod tests {
         let (_d, p, fp) = pem();
         let home = tempfile::tempdir().unwrap();
         let h = home.path();
-        let fox = h.join(".mozilla/firefox/abc.default");
+        let fox = h.join(".mozilla/firefox").join("abc.default");
         std::fs::create_dir_all(&fox).unwrap();
         std::fs::write(fox.join("cert9.db"), "").unwrap();
         std::fs::create_dir_all(h.join(".mozilla/firefox/no-profile")).unwrap();

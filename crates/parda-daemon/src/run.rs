@@ -13,7 +13,7 @@ use parda_detect::RulesFile;
 use parda_engine::{Engine, EngineError, EngineOptions};
 use parda_intercept::{AgentRoute, EngineTransform, HostList, InterceptState, serve_with_shutdown};
 use parda_ipc::{Event, Handler, Request, Response};
-use parda_ml::ExecutionProvider;
+use parda_ml::{ExecutionProvider, ModelManager};
 use serde_json::{Value, json};
 use tokio::sync::{broadcast, watch};
 use tokio::task::JoinHandle;
@@ -74,6 +74,12 @@ pub fn load_model(paths: &Paths, config: &Config) -> (Option<Arc<dyn MlDetector>
     } else {
         m.to_string()
     };
+    // The model is optional: nothing is wrong when nobody asked for one.
+    if (m == "default" || m.is_empty()) && !ModelManager::new(&paths.models_dir()).is_installed(&id)
+    {
+        tracing::info!("no model installed; rules and built-in names run");
+        return (None, None);
+    }
     let ep: ExecutionProvider = config
         .detect
         .execution_provider

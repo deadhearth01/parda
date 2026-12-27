@@ -1470,6 +1470,10 @@ impl Inner {
         let person = *ask.kind == EntityKind::Person && req.style == Style::Surrogate;
         candidate.is_empty()
             || candidate.eq_ignore_ascii_case(ask.real)
+            // "[SECRET_153]" would give away the CVV 153.
+            || (ask.real.len() >= 3
+                && ask.real.bytes().all(|b| b.is_ascii_digit())
+                && candidate.contains(ask.real))
             || idx.conflicts(candidate, ask.real)
             || (person && self.person_tokens_conflict(idx, ask.real, candidate))
             // Already written somewhere in the input: restore would rewrite

@@ -105,9 +105,9 @@ pub fn row(s: &Setting, c: &Config) -> Row {
             r.label = "when the model fails".into();
             r.value = match c.detect.mode {
                 Mode::Strict => "strict — refuse".into(),
-                Mode::Fast => "fast — rules only".into(),
+                Mode::Fast => "fast — goes on without it".into(),
             };
-            r.help = "strict refuses a request if the name model errors or times out; fast sends it with format rules only.";
+            r.help = "With a model installed: strict refuses a request if the model fails or times out; fast goes on with rules and built-in names.";
         }
         Setting::Style => {
             r.group = "general";

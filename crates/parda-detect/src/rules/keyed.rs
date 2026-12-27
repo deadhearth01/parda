@@ -920,8 +920,10 @@ impl Scan<'_> {
             Value::Address => None,
         };
         let Some((s, e)) = value else { return };
-        // "pin 1234" needs to read like a value; "otp", "cvv" do not.
-        self.push(s, e, k.kind.clone(), 0.9, true);
+        // "number", "call": any other name for the value says more, as in
+        // "my aadhaar number is 123456789".
+        let hint = k.kind == K::Phone && matches!(k.value, Value::Number(8, _));
+        self.push(s, e, k.kind.clone(), if hint { 0.85 } else { 0.9 }, true);
         self.list(k, (s, e));
     }
 

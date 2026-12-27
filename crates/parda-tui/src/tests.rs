@@ -1069,7 +1069,7 @@ fn dashboard_warns_and_draws_sparklines() {
     let screen = render_text(&app, 80, 24);
     assert!(screen.contains("Warnings"), "{screen}");
     let wide = render_text(&app, 160, 48);
-    for want in ["nothing listens", "no CA", "name model unavailable"] {
+    for want in ["nothing listens", "no CA", "optional model unavailable"] {
         assert!(wide.contains(want), "missing {want:?}:\n{wide}");
     }
 }

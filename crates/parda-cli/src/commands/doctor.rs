@@ -88,7 +88,7 @@ pub fn run() -> anyhow::Result<()> {
 
     let model = config.detect.model.as_str();
     if model == "none" {
-        r.info("model", "disabled: names are only found via rules.toml");
+        r.info("model", "none: rules and built-in names do the work");
     } else {
         let id = if model == "default" {
             default_model_id()
@@ -103,11 +103,16 @@ pub fn run() -> anyhow::Result<()> {
                     config.detect.execution_provider
                 ),
             );
+        } else if model == "default" {
+            r.info(
+                "model",
+                format!("none, and none is needed; `parda model pull {id}` finds a little more"),
+            );
         } else {
             r.warn(
                 "model",
                 format!(
-                    "{id} is not installed — in strict mode every request is refused; run `parda model pull {id}`"
+                    "{id} is not installed; parda works without it. Run `parda model pull {id}`, or `parda model use none`"
                 ),
             );
         }

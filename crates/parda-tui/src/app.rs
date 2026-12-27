@@ -1486,7 +1486,7 @@ impl App {
             ));
             v.push(Entry::new(
                 match c.detect.mode {
-                    Mode::Strict => "Mode: switch to fast (rules only when the model fails)",
+                    Mode::Strict => "Mode: switch to fast (go on without the model when it fails)",
                     Mode::Fast => "Mode: switch to strict (refuse when the model fails)",
                 },
                 "",
