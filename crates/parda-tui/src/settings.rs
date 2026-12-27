@@ -5,7 +5,7 @@
 
 use parda_core::{Action, Config, EntityKind, Mode, Style, UnscannedMedia};
 
-pub const PACKS: [&str; 4] = ["global", "india", "us_uk", "secrets"];
+pub const PACKS: [&str; 5] = ["global", "india", "us_uk", "secrets", "world"];
 const THRESHOLDS: [f32; 8] = [0.3, 0.35, 0.4, 0.45, 0.5, 0.55, 0.6, 0.7];
 const TIMEOUTS_MS: [u64; 5] = [100, 250, 500, 1000, 2000];
 const TTL_DAYS: [u32; 6] = [1, 7, 30, 90, 180, 365];
@@ -28,6 +28,7 @@ pub enum Setting {
     Model,
     Threshold,
     Timeout,
+    Names,
     Dates,
     Pack(&'static str),
     Ttl,
@@ -68,6 +69,7 @@ pub fn all() -> Vec<Setting> {
         Setting::Model,
         Setting::Threshold,
         Setting::Timeout,
+        Setting::Names,
         Setting::Dates,
     ];
     v.extend(PACKS.iter().map(|p| Setting::Pack(p)));
@@ -206,6 +208,12 @@ pub fn row(s: &Setting, c: &Config) -> Row {
             r.value = format!("{} ms", c.detect.ml_timeout_ms);
             r.help = "How long a request may wait for the name model before strict/fast mode decides (10–60000 ms). Enter types a value.";
         }
+        Setting::Names => {
+            r.group = "detection";
+            r.label = "built-in name detector".into();
+            (r.value, r.on) = switch(c.detect.names);
+            r.help = "Finds people's names without a model, in microseconds. It also runs beside the model.";
+        }
         Setting::Dates => {
             r.group = "detection";
             r.label = "redact all dates".into();
@@ -216,10 +224,11 @@ pub fn row(s: &Setting, c: &Config) -> Row {
         Setting::Pack(p) => {
             r.group = "rule packs";
             r.label = match *p {
-                "global" => "global (email, phone, cards, IBAN, IP …)".into(),
+                "global" => "global (email, phone, address, cards, IBAN, IP …)".into(),
                 "india" => "india (Aadhaar, PAN, GSTIN, UPI, IFSC …)".into(),
-                "us_uk" => "us_uk (SSN, NINO)".into(),
-                _ => "secrets (API keys, tokens, private keys)".into(),
+                "us_uk" => "us_uk (SSN, NINO, NHS, Medicare)".into(),
+                "world" => "world (ids of other countries: CPF, DNI, NRIC …)".into(),
+                _ => "secrets (API keys, passwords, tokens, private keys)".into(),
             };
             (r.value, r.on) = switch(c.detect.packs.iter().any(|x| x == p));
             r.help = "Checksum-validated format rules. Turning a pack off lets those identifiers through.";
@@ -312,6 +321,7 @@ pub fn edit_kind(s: &Setting) -> Edit {
         | Setting::Intercept
         | Setting::Clipboard
         | Setting::RestoreOnCopy
+        | Setting::Names
         | Setting::Dates
         | Setting::Pack(_)
         | Setting::LogValues => Edit::Toggle,
@@ -476,6 +486,7 @@ pub fn step(s: &Setting, c: &mut Config, forward: bool) {
         Setting::Timeout => {
             c.detect.ml_timeout_ms = cycle(&TIMEOUTS_MS, c.detect.ml_timeout_ms, forward)
         }
+        Setting::Names => c.detect.names = !c.detect.names,
         Setting::Dates => c.detect.dates = !c.detect.dates,
         Setting::Pack(p) => {
             if let Some(i) = c.detect.packs.iter().position(|x| x == p) {
@@ -535,9 +546,12 @@ mod tests {
     fn packs_toggle_in_canonical_order() {
         let mut c = Config::default();
         step(&Setting::Pack("india"), &mut c, true);
-        assert_eq!(c.detect.packs, ["global", "us_uk", "secrets"]);
+        assert_eq!(c.detect.packs, ["global", "us_uk", "secrets", "world"]);
         step(&Setting::Pack("india"), &mut c, true);
-        assert_eq!(c.detect.packs, ["global", "india", "us_uk", "secrets"]);
+        assert_eq!(
+            c.detect.packs,
+            ["global", "india", "us_uk", "secrets", "world"]
+        );
     }
 
     #[test]

@@ -113,6 +113,10 @@ lto = "thin"
 codegen-units = 4
 strip = true
 
+# Tests push hundreds of megabytes through the scanners and restorers.
+[profile.dev]
+opt-level = 1
+
 [profile.dev.package."*"]
 opt-level = 2
 

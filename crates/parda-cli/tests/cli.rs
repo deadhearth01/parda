@@ -91,25 +91,26 @@ fn env_claude_prints_base_url() {
 #[test]
 fn add_person_then_redact_hides_name() {
     let h = home();
+    // A code name only the user knows is a person.
     parda(&h)
-        .args(["redact", "Meet Zubin Wadia today"])
+        .args(["redact", "Meet Orchid Seven today"])
         .assert()
         .success()
-        .stdout(predicate::str::contains("Zubin Wadia"));
+        .stdout(predicate::str::contains("Orchid Seven"));
     parda(&h)
-        .args(["rules", "add-person", "Zubin Wadia"])
+        .args(["rules", "add-person", "Orchid Seven"])
         .assert()
         .success();
     parda(&h)
-        .args(["redact", "Meet Zubin Wadia today"])
+        .args(["redact", "Meet Orchid Seven today"])
         .assert()
         .success()
-        .stdout(predicate::str::contains("Zubin").not());
+        .stdout(predicate::str::contains("Orchid").not());
     parda(&h)
         .args(["rules", "show"])
         .assert()
         .success()
-        .stdout(predicate::str::contains("Zubin Wadia"));
+        .stdout(predicate::str::contains("Orchid Seven"));
 }
 
 #[test]
