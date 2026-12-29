@@ -401,6 +401,29 @@ fn update_builds_beside_swaps_in_and_restarts() {
 }
 
 #[test]
+fn update_builds_again_with_less_memory() {
+    let h = Home::new(18_967);
+    h.copy();
+    fake_cargo(&h, NEW);
+    // Like a computer that runs out of memory unless one piece is built at a time.
+    let good = h.read("cargo.sh");
+    h.install(
+        "cargo",
+        &format!("case \"$*\" in install*'-j 1'*|--version) ;; *) exit 101 ;; esac\n{good}"),
+    );
+    h.installed(&["update"])
+        .env(
+            "PARDA_TEST_GITHUB",
+            github(vec![("...main", COMPARED.into())]),
+        )
+        .env("PARDA_TEST_COMMIT", "1111")
+        .assert()
+        .success()
+        .stdout(contains("needs less memory"))
+        .stdout(contains("parda 9.9.9 is installed"));
+}
+
+#[test]
 fn update_changes_nothing_when_there_is_nothing_new_or_it_fails() {
     let h = Home::new(18_962);
     let exe = h.copy();
