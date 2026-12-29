@@ -84,6 +84,21 @@ cargo install --git https://github.com/deadhearth01/parda parda --locked
 cargo install --git https://github.com/deadhearth01/parda parda --locked
 ```
 
+<details>
+<summary><code>out of memory</code> or <code>The paging file is too small</code>?</summary>
+
+<br>
+
+The build compiles many pieces at once, one per processor core, and that can take more memory than is free. Close big programs and build fewer at a time:
+
+```
+cargo install --git https://github.com/deadhearth01/parda parda --locked -j 2 --config profile.release.lto=false
+```
+
+If that is still too much, use `-j 1`.
+
+</details>
+
 <a id="source"></a>
 **From source**
 

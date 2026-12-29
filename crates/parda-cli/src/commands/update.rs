@@ -233,16 +233,10 @@ fn build(o: &Origin, commit: &str, dir: &Path, config: &Config) -> anyhow::Resul
          and that needs Rust: https://rustup.rs",
     )?;
     println!("Building it on this computer. This takes 5 to 10 minutes; parda keeps running.");
-    let mut c = Command::new(cargo);
-    c.args(["install", "--git", &format!("{}/{REPO}", o.site)])
-        .args(["--rev", commit, "parda", "--locked", "--root"])
-        .arg(dir);
     // Else cargo advises adding this passing folder to the search path.
     let path = std::env::var_os("PATH").unwrap_or_default();
     let path = std::iter::once(dir.join("bin")).chain(std::env::split_paths(&path));
-    if let Ok(path) = std::env::join_paths(path) {
-        c.env("PATH", path);
-    }
+    let path = std::env::join_paths(path).ok();
     let features: Vec<&str> = [
         (cfg!(feature = "coreml"), "coreml"),
         (cfg!(feature = "directml"), "directml"),
@@ -251,10 +245,28 @@ fn build(o: &Origin, commit: &str, dir: &Path, config: &Config) -> anyhow::Resul
     .into_iter()
     .filter_map(|(on, f)| on.then_some(f))
     .collect();
-    if !features.is_empty() {
-        c.args(["--features", &features.join(",")]);
+    let attempt = |jobs: &[&str]| {
+        let mut c = Command::new(&cargo);
+        c.args(["install", "--git", &format!("{}/{REPO}", o.site)])
+            .args(["--rev", commit, "parda", "--locked", "--root"])
+            .arg(dir)
+            .args(jobs)
+            // A place of its own, so a second attempt goes on from the first.
+            .env("CARGO_TARGET_DIR", dir.join("target"));
+        if let Some(path) = &path {
+            c.env("PATH", path);
+        }
+        if !features.is_empty() {
+            c.args(["--features", &features.join(",")]);
+        }
+        run(&mut c, config, "the build")
+    };
+    if attempt(&[]).is_ok() {
+        return Ok(());
     }
-    run(&mut c, config, "the build")
+    // Compiling many pieces at once can take more memory than there is.
+    println!("That did not work. Trying once more, one piece at a time, which needs less memory.");
+    attempt(&["-j", "1"])
 }
 
 /// Put `new` where `exe` is. The running program keeps its old file.
